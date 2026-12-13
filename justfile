@@ -80,7 +80,7 @@ review-usage:
 
 rabbit base="main":
     @git rev-parse --verify --end-of-options "$1^{commit}" >/dev/null
-    @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" </dev/null
+    @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" --context justfile AGENTS.md docs/quality-gates.md </dev/null
 
 format:
     just --unstable --fmt
@@ -96,6 +96,7 @@ lint:
     jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
 
 test-acceptance:
-    bash tests/acceptance/template.sh
+    test -f tests/acceptance/template.sh
+    for suite in tests/acceptance/*.sh; do bash "$suite"; done
 
 verify: format-check lint test-acceptance

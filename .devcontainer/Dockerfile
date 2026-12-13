@@ -57,7 +57,7 @@ RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
 
 WORKDIR /workspace
 ENV MISE_TRUSTED_CONFIG_PATHS=/workspace
-COPY --chown=developer:developer mise.toml ./
+COPY --chown=${USER_UID}:${USER_GID} mise.toml ./
 RUN mise install
 # Login shells reset PATH on Debian. Keep mise tools available to Codex.
 RUN echo 'export PATH="$HOME/.local/share/mise/shims:$PATH"' >> "$HOME/.profile"

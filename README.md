@@ -95,7 +95,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
    `mise sync python --uv`. Acquire dependencies through Socket Firewall
    where supported, for example `sfw npm ci` or `sfw uv sync --locked`.
    Stop on a firewall block. The image bootstraps sfw through mise.
-3. Keep independent tests under `tests/acceptance/`. If the application uses
+3. The default suite runs every `tests/acceptance/*.sh` with Bash. If the application uses
    another location, update both Compose mounts, Claude permissions and
    instructions, and the test recipe together. Put language-specific checks
    in the [application recipes](docs/quality-gates.md). Include them in
@@ -124,7 +124,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
   unlisted tool operations without prompting. A denied operation or missing
   test output needs investigation even when a CLI exits successfully.
 - For stale tooling or a missing image, run `just stop`, `just init` and
-  `just versions`. Run `just validate` for Compose errors. Use a normal clone
+  `just versions`. Run `just validate` for Compose errors. Use `just dev` to pass the host UID and GID on Linux. Use a normal clone
   with a .git directory since linked host worktrees reference outside paths.
 - For authentication failures check the active Docker context, volume
   ownership and `just auth-status`. Reauthenticate only the affected provider.
