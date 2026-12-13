@@ -1,5 +1,8 @@
 # Local development and agent isolation
 
+Accepted by maintainer direction on 2026-12-13. This supersedes the retired
+configuration module specification 0001.
+
 The maintainer chose a reusable environment with native agent functionality
 and no orchestration application. Separate long-lived agent clones drifted
 to different revisions and required manual setup.

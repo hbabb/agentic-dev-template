@@ -61,6 +61,8 @@ implement task:
     branch="$(git symbolic-ref --short HEAD)"
     [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
     .githooks/pre-commit
+    [[ "$(git config --local core.hooksPath)" == .githooks ]] || { echo "Run just hooks first"; exit 1; }
+    main="$(git rev-parse --verify -q refs/heads/main || true)"
     before="$(git rev-parse HEAD)"
     protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml)
     git diff --exit-code HEAD -- "${protected[@]}"
@@ -69,6 +71,10 @@ implement task:
     {{ run }} -T -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
         -e GIT_COMMITTER_NAME="$name" -e GIT_COMMITTER_EMAIL="$email" \
         codex codex -a never -s danger-full-access exec -- "$1" </dev/null
+    [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
+    [[ "$(git rev-parse --verify -q refs/heads/main || true)" == "$main" ]]
+    git merge-base --is-ancestor "$before" HEAD
+    git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg <<<"$subject"; done
     git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- "${protected[@]}"
     git -c core.fsmonitor=false diff --cached --exit-code HEAD -- "${protected[@]}"
 
