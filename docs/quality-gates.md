@@ -1,0 +1,92 @@
+# Quality Gates
+
+## Purpose
+
+Define a standardized verification interface for human
+developers, AI agents, orchestration, and CI/CD.
+
+## Required Recipes
+
+Each application must implement the following Just recipes:
+
+| Recipe           | Responsibility                       |
+| ---------------- | ------------------------------------ |
+| format           | Format source code                   |
+| format-check     | Verify source formatting             |
+| lint             | Execute static analysis              |
+| test             | Execute unit tests                   |
+| test-integration | Execute integration tests            |
+| test-acceptance  | Execute independent acceptance tests |
+| build            | Verify application builds            |
+| verify           | Execute all mandatory quality gates  |
+
+## Execution Contract
+
+- Exit code 0 indicates successful execution.
+- A non-zero exit code indicates failure.
+- Failed verification must not be suppressed.
+- Required checks must not be silently skipped.
+- Verification commands must be non-interactive.
+- Tests must be deterministic and reproducible.
+- Verification must not access production services.
+- Verification must not modify independent acceptance tests.
+
+## Verification Order
+
+1. Formatting verification.
+2. Static analysis.
+3. Unit tests.
+4. Integration tests.
+5. Independent acceptance tests.
+6. Build verification.
+7. Independent Claude review.
+8. CodeRabbit review.
+
+## Review Gates
+
+### Claude
+
+Accepted dispositions:
+
+- APPROVED
+- CHANGES_REQUIRED
+- BLOCKED
+
+Only APPROVED satisfies the review gate.
+
+### CodeRabbit
+
+Use the major severity threshold.
+
+A successful review requires:
+
+- Exit code 0.
+- A completed review response.
+- A passed severity gate.
+
+Exit code 2 indicates blocking findings.
+
+Execution errors, unavailable reviews, and incomplete
+responses must not be treated as successful reviews.
+
+## Remediation
+
+Codex is responsible for resolving confirmed implementation
+defects.
+
+Independent acceptance tests may not be weakened or modified
+to accommodate an incorrect implementation.
+
+Review findings must be verified against the actual code
+before remediation.
+
+## Application-Specific Configuration
+
+Each application defines its own implementation of the
+required recipes using its approved toolchain.
+
+The reusable template does not prescribe programming
+languages, application frameworks, or testing frameworks.
+
+Any non-applicable quality gate must be explicitly documented
+and approved by the maintainer.
