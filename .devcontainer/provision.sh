@@ -26,6 +26,13 @@ codex)
 claude-test | claude-review)
 	sfw npm install -g @anthropic-ai/claude-code
 	;;
+coderabbit)
+	installer="$(mktemp)"
+	curl -fsSL https://cli.coderabbit.ai/install.sh \
+		-o "$installer"
+	sh "$installer" </dev/null
+	rm -f "$installer"
+	;;
 *)
 	echo "ERROR: Unknown agent role: ${AGENT_ROLE}"
 	exit 1

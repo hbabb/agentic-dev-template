@@ -88,6 +88,27 @@ services:
         source: claude-state
         target: /claude-state
 
+  coderabbit:
+    <<: *agent-base
+
+    profiles:
+      - agents
+
+    environment:
+      AGENT_ROLE: coderabbit
+
+    volumes:
+      - type: bind
+        source: ../.worktrees/coderabbit
+        target: /workspace
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: volume
+        source: coderabbit-state
+        target: /home/developer/.coderabbit
+
 volumes:
   codex-state:
     external: true
@@ -96,3 +117,7 @@ volumes:
   claude-state:
     external: true
     name: agentic-claude
+
+  coderabbit-state:
+    external: true
+    name: agentic-coderabbit
