@@ -47,16 +47,27 @@ login-coderabbit:
     {{ run }} coderabbit coderabbit auth login
 
 auth-status:
-    @{{ run }} -T codex codex login status >/dev/null 2>&1 && echo 'Codex authenticated' || { echo 'Check just login-codex'; exit 1; }
-    @{{ run }} -T claude-test claude auth status >/dev/null 2>&1 && echo 'Claude authenticated' || { echo 'Check just login-claude'; exit 1; }
-    @{{ run }} -T coderabbit coderabbit auth status >/dev/null 2>&1 && echo 'CodeRabbit authenticated' || { echo 'Check just login-coderabbit'; exit 1; }
+    #!/usr/bin/env bash
+    failed=0
+    check_login() {
+        if {{ run }} -T "$@" >/dev/null 2>&1; then
+            echo "$2 authenticated"
+        else
+            echo "Check just login-$2"
+            failed=1
+        fi
+    }
+    check_login codex codex login status
+    check_login claude-test claude auth status
+    check_login coderabbit coderabbit auth status
+    exit "$failed"
 
 _check-memory:
-    @[[ ! -e CLAUDE.local.md && ! -L CLAUDE.local.md ]] || { echo "Remove local Claude instructions from the shared checkout"; exit 1; }
+    @hidden="$(git ls-files --others -- ':(glob)**/CLAUDE*.md' ':(glob)**/.mcp.json' ':(glob)**/.claude/**' ':(exclude).worktrees/**')" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
 
 # Write only independent acceptance tests.
 accept task: _check-memory
-    @{{ run }} -T claude-test claude --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
+    @{{ run }} -T claude-test claude --strict-mcp-config --setting-sources project --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
 
 # Docker supplies the sandbox. Keep the checkout free of secrets.
 implement task: _check-memory
@@ -69,8 +80,9 @@ implement task: _check-memory
     [[ "$(git config --local core.hooksPath)" == .githooks ]] || { echo "Run just hooks first"; exit 1; }
     main="$(git rev-parse --verify -q refs/heads/main || true)"
     before="$(git rev-parse HEAD)"
-    protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md)
-    git diff --exit-code HEAD -- "${protected[@]}"
+    protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json')
+    changes="$(git status --porcelain --untracked-files=all -- "${protected[@]}")"
+    [[ -z "$changes" ]] || { echo "Commit protected changes first: $changes"; exit 1; }
     name="$(git config user.name)"
     email="$(git config user.email)"
     {{ run }} -T -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
@@ -85,7 +97,7 @@ implement task: _check-memory
     just _check-memory
 
 review base="main": _check-memory
-    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
+    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --strict-mcp-config --setting-sources project --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
 
 review-usage:
     {{ run }} -T coderabbit coderabbit usage

@@ -36,6 +36,7 @@ services:
       - ..:/workspace
       # Protect Git settings and commands the host runs after implementation.
       - ../.git/config:/workspace/.git/config:ro
+      - ../.git/info:/workspace/.git/info:ro
       - ../.githooks:/workspace/.githooks:ro
       - ../.gitattributes:/workspace/.gitattributes:ro
       - ../.devcontainer:/workspace/.devcontainer:ro
