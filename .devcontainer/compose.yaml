@@ -1,123 +1,67 @@
-name: agentic-dev
-
-# Shared container configuration.
-x-agent-base: &agent-base
-  build:
-    context: .
-    dockerfile: Dockerfile
-
+x-base: &base
+  image: ${COMPOSE_PROJECT_NAME}-dev:local
+  pull_policy: never
   init: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
   working_dir: /workspace
 
-  security_opt:
-    - no-new-privileges:true
+x-agent: &agent
+  <<: *base
+  profiles: [agents]
 
-  cap_drop:
-    - ALL
-
-  command: sleep infinity
+x-claude: &claude
+  <<: *agent
+  environment:
+    HOME: /claude-state
+    MISE_DATA_DIR: /home/developer/.local/share/mise
+    MISE_GLOBAL_CONFIG_FILE: /home/developer/.config/mise/config.toml
 
 services:
   development:
-    <<: *agent-base
-
-    environment:
-      AGENT_ROLE: development
-
+    <<: *base
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+      args:
+        USER_UID: ${DEV_UID:-1000}
+        USER_GID: ${DEV_GID:-1000}
     volumes:
       - ..:/workspace
 
   codex:
-    <<: *agent-base
-
-    profiles:
-      - agents
-
-    environment:
-      AGENT_ROLE: codex
-
+    <<: *agent
     volumes:
-      - type: bind
-        source: ../.worktrees/codex
-        target: /workspace
-        bind:
-          create_host_path: false
-
-      - type: volume
-        source: codex-state
-        target: /home/developer/.codex
+      - ..:/workspace
+      - ../tests/acceptance:/workspace/tests/acceptance:ro
+      - codex-state:/home/developer/.codex
 
   claude-test:
-    <<: *agent-base
-
-    profiles:
-      - agents
-
-    environment:
-      AGENT_ROLE: claude-test
-
+    <<: *claude
     volumes:
-      - type: bind
-        source: ../.worktrees/claude-test
-        target: /workspace
-        bind:
-          create_host_path: false
-
-      - type: volume
-        source: claude-state
-        target: /claude-state
+      - ..:/workspace:ro
+      - ../tests/acceptance:/workspace/tests/acceptance
+      - claude-state:/claude-state
 
   claude-review:
-    <<: *agent-base
-
-    profiles:
-      - agents
-
-    environment:
-      AGENT_ROLE: claude-review
-
+    <<: *claude
     volumes:
-      - type: bind
-        source: ../.worktrees/claude-review
-        target: /workspace
-        read_only: true
-        bind:
-          create_host_path: false
-
-      - type: volume
-        source: claude-state
-        target: /claude-state
+      - ..:/workspace:ro
+      - claude-state:/claude-state
 
   coderabbit:
-    <<: *agent-base
-
-    profiles:
-      - agents
-
-    environment:
-      AGENT_ROLE: coderabbit
-
+    <<: *agent
     volumes:
-      - type: bind
-        source: ../.worktrees/coderabbit
-        target: /workspace
-        read_only: true
-        bind:
-          create_host_path: false
-
-      - type: volume
-        source: coderabbit-state
-        target: /home/developer/.coderabbit
+      - ..:/workspace:ro
+      - coderabbit-state:/home/developer/.coderabbit
 
 volumes:
   codex-state:
     external: true
     name: agentic-codex
-
   claude-state:
     external: true
     name: agentic-claude
-
   coderabbit-state:
     external: true
     name: agentic-coderabbit

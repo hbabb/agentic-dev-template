@@ -4,8 +4,7 @@
     "service": "development",
     "workspaceFolder": "/workspace",
     "remoteUser": "developer",
-    "updateRemoteUserUID": true,
+    "updateRemoteUserUID": false,
     "overrideCommand": false,
-    "shutdownAction": "stopCompose",
-    "postCreateCommand": "bash /workspace/.devcontainer/provision.sh"
+    "shutdownAction": "stopCompose"
 }
