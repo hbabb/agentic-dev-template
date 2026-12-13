@@ -69,6 +69,9 @@ error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
 Pass confirmed findings to `just implement '…'`, then verify and review again.
 Leave pushes and merges to the maintainer.
+The hooks check branch names and commit subjects. Use conventional subjects
+for merge commits. Use `git revert --no-commit <ref>` followed by
+`git commit -m 'revert: describe the change'` for reverts.
 
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
@@ -80,7 +83,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
 
 1. For a new project, start from the template and make an initial commit.
    For an existing project such as Atlas-go, create a branch and merge in
-   `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
+   `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
    `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, hook tests, ignore
    rules and quality contract. Preserve existing hooks, instructions, CI,
    application Compose files and lockfiles. `just hooks` sets the repository's
@@ -112,7 +115,9 @@ it exits. Changes outside the mounted workspace are ephemeral.
   privilege escalation disabled. Codex runs without an inner sandbox inside
   this container because nested namespace creation can fail under Docker.
   Never copy that invocation onto the host. It can write the checkout and Git
-  metadata. Inspect changed recipes, hooks and configuration before running
+  metadata. The Codex mount protects .git/config, hooks, .gitattributes,
+  justfile, mise.toml and tool configuration. Commit changes to these and
+  acceptance tests before implementation. Check host-executable files before running
   them on the host. Treat the image and project as trusted code.
 - Claude can write only the acceptance directory in the checkout. Codex sees
   it read-only. Both reviewers have read-only checkout mounts. Claude denies

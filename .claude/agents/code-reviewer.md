@@ -58,7 +58,7 @@ Evaluate changes against:
 For each finding, provide:
 
 - Unique finding identifier.
-- Severity.
+- Severity (Critical, High, Medium, Low, or Informational).
 - File and line location.
 - Description.
 - Supporting evidence.

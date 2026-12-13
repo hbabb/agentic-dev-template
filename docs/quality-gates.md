@@ -5,6 +5,15 @@
 Define a standardized verification interface for human
 developers, AI agents, and CI/CD.
 
+## Template checks
+
+The template ships no application units or application services. Its
+executable tests exercise the Git hooks through `test-acceptance`. There
+are no separate unit or service integration suites here. `verify` runs the
+portable checks inside and outside containers. The host and CI additionally
+run `build` and `versions` because only they have access to Docker. The
+application contract below applies when adopting the template.
+
 ## Required Recipes
 
 Each application must implement the following Just recipes:
