@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: en-US
+
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  high_level_summary: true
+  review_status: true
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Review changes against AGENTS.md, approved specifications,
+        and architecture decision records.
+
+        Prioritize:
+        - Functional correctness.
+        - Architectural compliance.
+        - Security vulnerabilities.
+        - Data integrity.
+        - Concurrency safety.
+        - Error handling.
+        - Resource management.
+        - Performance.
+        - Maintainability.
+        - Dependency security.
+        - Test coverage.
+
+        Follow established project and language conventions.
+
+        Distinguish confirmed defects from optional improvements.
+
+        Avoid unnecessary abstractions and dependencies.
+
+        Do not recommend weakening independent acceptance tests
+        to accommodate incorrect implementations.
+
+        Provide actionable findings with supporting evidence.
+
+    - path: "docs/**"
+      instructions: |
+        Verify technical accuracy, architectural consistency,
+        and alignment with approved requirements.
+
+    - path: ".devcontainer/**"
+      instructions: |
+        Review container isolation, privilege restrictions,
+        credential handling, dependency security,
+        and reproducibility.
+
+    - path: ".github/workflows/**"
+      instructions: |
+        Review workflow permissions, secret handling,
+        dependency pinning, injection risks, and quality gates.
+
+chat:
+  auto_reply: true
