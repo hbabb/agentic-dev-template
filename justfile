@@ -16,6 +16,7 @@ init: hooks build
     @just versions
 
 hooks:
+    @test -d .git || { echo "Initialize from a standalone clone. Create worktrees inside Codex."; exit 1; }
     git config --local core.hooksPath .githooks
 
 validate:
@@ -61,6 +62,7 @@ accept task: _check-memory
 implement task: _check-memory
     #!/usr/bin/env bash
     set -euo pipefail
+    test -d .git || { echo "Launch Codex from the standalone clone"; exit 1; }
     branch="$(git symbolic-ref --short HEAD)"
     [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
     .githooks/pre-commit
