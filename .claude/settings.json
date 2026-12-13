@@ -6,7 +6,6 @@
             "Read",
             "Grep",
             "Glob",
-            "Write(./tests/acceptance/**)",
             "Edit(./tests/acceptance/**)",
             "Bash(just test-acceptance)",
             "Bash(git status *)",

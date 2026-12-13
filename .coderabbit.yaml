@@ -4,14 +4,8 @@ language: en-US
 
 reviews:
   profile: assertive
-  request_changes_workflow: true
-  high_level_summary: true
-  review_status: true
-
   auto_review:
-    enabled: true
-    auto_incremental_review: true
-    drafts: false
+    enabled: false
 
   path_instructions:
     - path: "**/*"
@@ -58,6 +52,3 @@ reviews:
       instructions: |
         Review workflow permissions, secret handling,
         dependency pinning, injection risks, and quality gates.
-
-chat:
-  auto_reply: true
