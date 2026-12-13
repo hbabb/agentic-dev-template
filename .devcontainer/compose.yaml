@@ -21,6 +21,9 @@ services:
   development:
     <<: *agent-base
 
+    environment:
+      AGENT_ROLE: development
+
     volumes:
       - ..:/workspace
 
@@ -29,6 +32,9 @@ services:
 
     profiles:
       - agents
+
+    environment:
+      AGENT_ROLE: codex
 
     volumes:
       - type: bind
@@ -41,7 +47,52 @@ services:
         source: codex-state
         target: /home/developer/.codex
 
+  claude-test:
+    <<: *agent-base
+
+    profiles:
+      - agents
+
+    environment:
+      AGENT_ROLE: claude-test
+
+    volumes:
+      - type: bind
+        source: ../.worktrees/claude-test
+        target: /workspace
+        bind:
+          create_host_path: false
+
+      - type: volume
+        source: claude-state
+        target: /claude-state
+
+  claude-review:
+    <<: *agent-base
+
+    profiles:
+      - agents
+
+    environment:
+      AGENT_ROLE: claude-review
+
+    volumes:
+      - type: bind
+        source: ../.worktrees/claude-review
+        target: /workspace
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: volume
+        source: claude-state
+        target: /claude-state
+
 volumes:
   codex-state:
     external: true
     name: agentic-codex
+
+  claude-state:
+    external: true
+    name: agentic-claude
