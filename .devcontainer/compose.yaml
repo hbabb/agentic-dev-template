@@ -1,0 +1,47 @@
+name: agentic-dev
+
+# Shared container configuration.
+x-agent-base: &agent-base
+  build:
+    context: .
+    dockerfile: Dockerfile
+
+  init: true
+  working_dir: /workspace
+
+  security_opt:
+    - no-new-privileges:true
+
+  cap_drop:
+    - ALL
+
+  command: sleep infinity
+
+services:
+  development:
+    <<: *agent-base
+
+    volumes:
+      - ..:/workspace
+
+  codex:
+    <<: *agent-base
+
+    profiles:
+      - agents
+
+    volumes:
+      - type: bind
+        source: ../.worktrees/codex
+        target: /workspace
+        bind:
+          create_host_path: false
+
+      - type: volume
+        source: codex-state
+        target: /home/developer/.codex
+
+volumes:
+  codex-state:
+    external: true
+    name: agentic-codex
