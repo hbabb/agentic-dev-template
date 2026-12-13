@@ -1,56 +1,85 @@
-# Agentic Development Environment
-# Standardized development and agent management commands.
-
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments
 
-compose := "docker compose -f .devcontainer/compose.yaml"
+project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$1")
+compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
+run := compose + " run --rm --no-deps"
+export DEV_UID := `id -u`
+export DEV_GID := `id -g`
 
-# Display available commands.
 default:
     @just --list
 
-# Validate container configuration.
-validate:
-    bash -n .devcontainer/provision.sh
-    {{compose}} --profile agents config --quiet
+# Build once and reuse existing external logins.
+init: hooks build
+    @for volume in agentic-codex agentic-claude agentic-coderabbit; do docker volume create "$volume"; done
+    @just versions
 
-# Configure repository Git hooks.
 hooks:
     git config --local core.hooksPath .githooks
 
-# Start the development environment.
+validate:
+    {{ compose }} --profile agents config --quiet
+
+build: validate
+    {{ compose }} build development
+
 dev:
-    devcontainer up --workspace-folder .
+    COMPOSE_PROJECT_NAME={{ project }} devcontainer up --workspace-folder .
 
-# Open a development container shell.
-shell:
-    devcontainer exec --workspace-folder . bash
+shell: dev
+    {{ compose }} exec development bash
 
-# Display container status.
-status:
-    {{compose}} --profile agents ps -a
-
-# Stop all development and agent containers.
 stop:
-    {{compose}} --profile agents stop
+    {{ compose }} down
 
-# Verify agent versions.
 versions:
-    {{compose}} exec -T codex codex --version
-    {{compose}} exec -T claude-test claude --version
-    {{compose}} exec -T claude-review claude --version
-    {{compose}} exec -T coderabbit coderabbit --version
+    {{ run }} -T development bash -ec 'mise --version; just --version; uv --version; sfw --version; codex --version; claude --version; coderabbit --version'
 
-# Verify agent authentication.
+login-codex:
+    {{ run }} codex codex login --device-auth
+
+login-claude:
+    {{ run }} claude-test claude auth login
+
+login-coderabbit:
+    {{ run }} coderabbit coderabbit auth login
+
 auth-status:
-    {{compose}} exec -T codex codex login status
-    {{compose}} exec -T claude-test mise exec -- env HOME=/claude-state claude auth status
-    {{compose}} exec -T coderabbit coderabbit auth status
+    @{{ run }} -T codex codex login status >/dev/null 2>&1 && echo 'Codex authenticated' || { echo 'Check just login-codex'; exit 1; }
+    @{{ run }} -T claude-test claude auth status >/dev/null 2>&1 && echo 'Claude authenticated' || { echo 'Check just login-claude'; exit 1; }
+    @{{ run }} -T coderabbit coderabbit auth status >/dev/null 2>&1 && echo 'CodeRabbit authenticated' || { echo 'Check just login-coderabbit'; exit 1; }
 
-# Display CodeRabbit review availability.
+# Write only independent acceptance tests.
+accept task:
+    @{{ run }} -T claude-test claude --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
+
+# Docker supplies the sandbox. Keep the checkout free of secrets.
+implement task:
+    @branch="$(git symbolic-ref --short HEAD)" && [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
+    @.githooks/pre-commit
+    @{{ run }} -T -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" -e GIT_COMMITTER_NAME="$(git config user.name)" -e GIT_COMMITTER_EMAIL="$(git config user.email)" codex codex -a never -s danger-full-access exec -- "$1" </dev/null
+
+review base="main":
+    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | tee /dev/stderr | tail -n 1 | grep -qx APPROVED
+
 review-usage:
-    {{compose}} exec -T coderabbit coderabbit usage
+    {{ run }} -T coderabbit coderabbit usage
 
-# Select the active CodeRabbit organization.
-review-org:
-    {{compose}} exec coderabbit coderabbit auth org
+rabbit base="main":
+    @git rev-parse --verify --end-of-options "$1^{commit}" >/dev/null
+    @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" </dev/null
+
+format-check:
+    git diff --check HEAD
+    just --unstable --fmt --check
+
+lint:
+    bash -n .githooks/pre-commit
+    bash -n .githooks/commit-msg
+    jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
+
+test-acceptance:
+    bash tests/acceptance/template.sh
+
+verify: format-check lint test-acceptance
