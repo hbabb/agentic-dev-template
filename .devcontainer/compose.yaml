@@ -33,6 +33,15 @@ services:
     <<: *agent
     volumes:
       - ..:/workspace
+      # Protect Git settings and commands the host runs after implementation.
+      - ../.git/config:/workspace/.git/config:ro
+      - ../.githooks:/workspace/.githooks:ro
+      - ../.gitattributes:/workspace/.gitattributes:ro
+      - ../.devcontainer:/workspace/.devcontainer:ro
+      - ../.codex:/workspace/.codex:ro
+      - ../.claude:/workspace/.claude:ro
+      - ../mise.toml:/workspace/mise.toml:ro
+      - ../justfile:/workspace/justfile:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro
       - codex-state:/home/developer/.codex
 

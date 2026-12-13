@@ -51,7 +51,7 @@ RUN mise use --global node@26.14 just@1.59.0 uv@0.13.15 npm:sfw@2.0.6 \
     && mise reshim
 
 RUN curl -fsSL https://cli.coderabbit.ai/install.sh -o /tmp/cr-install \
-    && sh /tmp/cr-install </dev/null \
+    && CODERABBIT_VERSION=0.9.9 sh /tmp/cr-install </dev/null \
     && rm /tmp/cr-install \
     && coderabbit --version
 

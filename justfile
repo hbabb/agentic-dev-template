@@ -56,9 +56,21 @@ accept task:
 
 # Docker supplies the sandbox. Keep the checkout free of secrets.
 implement task:
-    @branch="$(git symbolic-ref --short HEAD)" && [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
-    @.githooks/pre-commit
-    @{{ run }} -T -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" -e GIT_COMMITTER_NAME="$(git config user.name)" -e GIT_COMMITTER_EMAIL="$(git config user.email)" codex codex -a never -s danger-full-access exec -- "$1" </dev/null
+    #!/usr/bin/env bash
+    set -euo pipefail
+    branch="$(git symbolic-ref --short HEAD)"
+    [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
+    .githooks/pre-commit
+    before="$(git rev-parse HEAD)"
+    protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml)
+    git diff --exit-code HEAD -- "${protected[@]}"
+    name="$(git config user.name)"
+    email="$(git config user.email)"
+    {{ run }} -T -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
+        -e GIT_COMMITTER_NAME="$name" -e GIT_COMMITTER_EMAIL="$email" \
+        codex codex -a never -s danger-full-access exec -- "$1" </dev/null
+    git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- "${protected[@]}"
+    git -c core.fsmonitor=false diff --cached --exit-code HEAD -- "${protected[@]}"
 
 review base="main":
     @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
@@ -70,8 +82,11 @@ rabbit base="main":
     @git rev-parse --verify --end-of-options "$1^{commit}" >/dev/null
     @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" </dev/null
 
+format:
+    just --unstable --fmt
+
 format-check:
-    git diff --check HEAD
+    git diff --check "$(git hash-object -t tree /dev/null)"
     just --unstable --fmt --check
 
 lint:
