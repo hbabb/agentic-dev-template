@@ -92,6 +92,7 @@ format-check:
 lint:
     bash -n .githooks/pre-commit
     bash -n .githooks/commit-msg
+    bash -n .githooks/prepare-commit-msg
     jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
 
 test-acceptance:
