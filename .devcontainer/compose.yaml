@@ -14,6 +14,7 @@ x-claude: &claude
   <<: *agent
   environment:
     HOME: /claude-state
+    MISE_OVERRIDE_CONFIG_FILENAMES: mise.toml
     MISE_DATA_DIR: /home/developer/.local/share/mise
     MISE_GLOBAL_CONFIG_FILE: /home/developer/.config/mise/config.toml
 
@@ -42,6 +43,10 @@ services:
       - ../.claude:/workspace/.claude:ro
       - ../mise.toml:/workspace/mise.toml:ro
       - ../justfile:/workspace/justfile:ro
+      - ../AGENTS.md:/workspace/AGENTS.md:ro
+      - ../CLAUDE.md:/workspace/CLAUDE.md:ro
+      - ../.coderabbit.yaml:/workspace/.coderabbit.yaml:ro
+      - ../docs/quality-gates.md:/workspace/docs/quality-gates.md:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro
       - codex-state:/home/developer/.codex
 

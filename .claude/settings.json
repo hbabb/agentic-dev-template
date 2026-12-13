@@ -11,8 +11,8 @@
             "Bash(git status *)",
             "Bash(git diff *)",
             "Bash(git log *)",
-            "Bash(just verify *)",
-            "Bash(just lint *)"
+            "Bash(just verify)",
+            "Bash(just lint)"
         ],
         "deny": [
             "Read(./.env)",

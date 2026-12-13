@@ -50,12 +50,15 @@ auth-status:
     @{{ run }} -T claude-test claude auth status >/dev/null 2>&1 && echo 'Claude authenticated' || { echo 'Check just login-claude'; exit 1; }
     @{{ run }} -T coderabbit coderabbit auth status >/dev/null 2>&1 && echo 'CodeRabbit authenticated' || { echo 'Check just login-coderabbit'; exit 1; }
 
+_check-memory:
+    @[[ ! -e CLAUDE.local.md && ! -L CLAUDE.local.md ]] || { echo "Remove local Claude instructions from the shared checkout"; exit 1; }
+
 # Write only independent acceptance tests.
-accept task:
+accept task: _check-memory
     @{{ run }} -T claude-test claude --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
 
 # Docker supplies the sandbox. Keep the checkout free of secrets.
-implement task:
+implement task: _check-memory
     #!/usr/bin/env bash
     set -euo pipefail
     branch="$(git symbolic-ref --short HEAD)"
@@ -64,7 +67,7 @@ implement task:
     [[ "$(git config --local core.hooksPath)" == .githooks ]] || { echo "Run just hooks first"; exit 1; }
     main="$(git rev-parse --verify -q refs/heads/main || true)"
     before="$(git rev-parse HEAD)"
-    protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml)
+    protected=(tests/acceptance justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md)
     git diff --exit-code HEAD -- "${protected[@]}"
     name="$(git config user.name)"
     email="$(git config user.email)"
@@ -77,8 +80,9 @@ implement task:
     git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg /dev/stdin <<<"$subject"; done
     git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- "${protected[@]}"
     git -c core.fsmonitor=false diff --cached --exit-code HEAD -- "${protected[@]}"
+    just _check-memory
 
-review base="main":
+review base="main": _check-memory
     @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
 
 review-usage:
