@@ -118,7 +118,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
   metadata. The Codex mount protects .git/config, hooks, .gitattributes,
   justfile, mise.toml and tool configuration. Commit changes to these and
   acceptance tests before implementation. Check host-executable files before running
-  them on the host. Claude uses only the project mise.toml and its global
+  them on the host. Containers use only the project mise.toml and global
   tools. Keep CLAUDE.local.md outside this checkout. Codex cannot edit the
   mounted reviewer instructions, review policy or quality contract.
 - Claude can write only the acceptance directory in the checkout. Codex sees

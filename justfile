@@ -4,6 +4,7 @@ set positional-arguments
 project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$1")
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
+export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
 export DEV_GID := `id -g`
 
@@ -63,6 +64,7 @@ auth-status:
     exit "$failed"
 
 _check-memory:
+    @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @hidden="$(git ls-files --others -- ':(glob)**/CLAUDE*.md' ':(glob)**/.mcp.json' ':(glob)**/.claude/**' ':(exclude).worktrees/**')" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
 
 # Write only independent acceptance tests.
@@ -102,7 +104,7 @@ review base="main": _check-memory
 review-usage:
     {{ run }} -T coderabbit coderabbit usage
 
-rabbit base="main":
+rabbit base="main": _check-memory
     @git rev-parse --verify --end-of-options "$1^{commit}" >/dev/null
     @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" --context justfile AGENTS.md docs/quality-gates.md </dev/null
 
