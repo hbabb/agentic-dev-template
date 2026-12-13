@@ -109,5 +109,115 @@ for message in \
     check reject feat/valid-name "$message"
 done
 
+# The cases below need existing history. prepare BRANCH creates a repository in
+# $repo with one commit; hooks are enabled separately, after the fixture is
+# built, so that fixture commits are never subject to them.
+prepare() {
+    total=$((total + 1))
+    repo="$work/repo-$total"
+    git init --quiet --template= --initial-branch="$1" "$repo"
+    fixture_commit 'chore: base'
+}
+
+fixture_commit() {
+    git -C "$repo" commit --quiet --allow-empty -m "$1"
+}
+
+enable_hooks() {
+    cp -Rp "$root/.githooks" "$repo/.githooks"
+    git -C "$repo" config core.hooksPath .githooks
+}
+
+# expect accept|reject LABEL GIT_ARGS...
+# Runs a Git command in $repo and observes whether it moved HEAD.
+expect() {
+    local expected="$1" label="$2" before after output status=0 actual
+    shift 2
+
+    before="$(git -C "$repo" rev-parse --verify HEAD)"
+    output="$(GIT_EDITOR=true git -C "$repo" "$@" 2>&1)" || status=$?
+    after="$(git -C "$repo" rev-parse --verify HEAD)"
+
+    if ((status == 0)) && [[ "$after" != "$before" ]]; then
+        actual=accept
+    elif ((status != 0)) && [[ "$after" == "$before" ]]; then
+        actual=reject
+    else
+        actual="exit-$status-with-unexpected-HEAD"
+    fi
+
+    if [[ "$actual" != "$expected" ]]; then
+        failed=$((failed + 1))
+        printf 'FAIL: %s: expected %s, got %s: subject=%q\n%s\n' \
+            "$label" "$expected" "$actual" \
+            "$(git -C "$repo" log -1 --format=%s)" "$output" >&2
+    fi
+}
+
+# main is exempt from branch naming, but not from commit message rules.
+check accept main 'chore: add thing'
+check reject main 'add thing'
+
+# Detached HEAD is exempt from branch naming, even when detached from a branch
+# whose name would be refused. Commit message rules still apply.
+for case in 'accept|chore: add thing' 'reject|add thing'; do
+    prepare topic
+    git -C "$repo" checkout --quiet --detach
+    enable_hooks
+    expect "${case%%|*}" 'detached HEAD commit' \
+        commit --allow-empty -m "${case#*|}"
+done
+
+# prepare_merge: feat/valid-name and feat/side have diverged.
+prepare_merge() {
+    prepare feat/valid-name
+    git -C "$repo" switch --quiet -c feat/side
+    fixture_commit 'chore: side'
+    git -C "$repo" switch --quiet feat/valid-name
+    fixture_commit 'chore: target'
+    enable_hooks
+}
+
+# Git-generated merge subjects ("Merge branch ...") are not conventional.
+prepare_merge
+expect reject 'merge with generated message' merge --no-ff --no-edit feat/side
+
+# Control: the same merge succeeds with a conventional subject.
+prepare_merge
+expect accept 'merge with conventional message' \
+    merge --no-ff -m 'chore: merge side' feat/side
+
+# Concluding a pending merge with its generated message must also be refused.
+prepare_merge
+git -C "$repo" merge --quiet --no-ff --no-commit feat/side
+expect reject 'commit of pending merge with generated message' commit --no-edit
+
+# prepare_revert: HEAD is a commit that can be reverted.
+prepare_revert() {
+    prepare feat/valid-name
+    printf 'content\n' >"$repo/file"
+    git -C "$repo" add file
+    fixture_commit 'feat: add file'
+    enable_hooks
+}
+
+# Git-generated revert subjects ('Revert "..."') are not conventional, whichever
+# way the revert is committed.
+prepare_revert
+expect reject 'revert --no-edit with generated message' revert --no-edit HEAD
+
+prepare_revert
+expect reject 'revert --edit with unchanged generated message' \
+    revert --edit HEAD
+
+prepare_revert
+git -C "$repo" revert --no-commit HEAD
+expect reject 'commit of pending revert with generated message' commit --no-edit
+
+# Control: a revert succeeds with a conventional subject.
+prepare_revert
+git -C "$repo" revert --no-commit HEAD
+expect accept 'revert with conventional message' commit -m 'revert: remove file'
+
 printf '%d cases, %d failed\n' "$total" "$failed"
 ((failed == 0))
