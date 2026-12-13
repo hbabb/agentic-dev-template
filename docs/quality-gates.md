@@ -3,7 +3,7 @@
 ## Purpose
 
 Define a standardized verification interface for human
-developers, AI agents, orchestration, and CI/CD.
+developers, AI agents, and CI/CD.
 
 ## Required Recipes
 

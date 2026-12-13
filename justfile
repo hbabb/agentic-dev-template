@@ -61,7 +61,7 @@ implement task:
     @{{ run }} -T -e GIT_AUTHOR_NAME="$(git config user.name)" -e GIT_AUTHOR_EMAIL="$(git config user.email)" -e GIT_COMMITTER_NAME="$(git config user.name)" -e GIT_COMMITTER_EMAIL="$(git config user.email)" codex codex -a never -s danger-full-access exec -- "$1" </dev/null
 
 review base="main":
-    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | tee /dev/stderr | tail -n 1 | grep -qx APPROVED
+    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
 
 review-usage:
     {{ run }} -T coderabbit coderabbit usage

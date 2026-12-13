@@ -1,0 +1,127 @@
+# AI-assisted development template
+
+Use one local checkout and one development image. Claude Code writes independent
+acceptance tests, Codex implements changes with native subagents, and Claude
+and CodeRabbit review the result. Just launches each role on demand and removes
+the container when it exits. No agent daemon or Docker socket is needed.
+
+## Install
+
+Use a trusted, standalone Git clone on Linux with Docker Engine and Compose v2
+or newer, Bash, Git, jq, Just 1.59.0 and the Dev Containers CLI. Configure a Git
+author in the clone. If you already use mise and Socket Firewall, you can run
+`mise exec just@1.59.0 -- just init` or install the Dev Containers CLI with
+`sfw npm install --global @devcontainers/cli` in your managed Node environment.
+Only `just dev` and `just shell` need that CLI.
+
+Review the Dockerfile, project tool configuration, recipes and hooks first.
+Keep credentials, private keys, sensitive .env files and credential-bearing
+Git URLs out of the checkout, including ignored files. All roles can read it.
+Use a separate clean clone for work that has local secrets or nested clones.
+
+```sh
+just init          # enable local hooks, build, ensure volumes, print versions
+just auth-status   # check existing logins
+```
+
+Run only the missing sign-ins. Follow each CLI's browser or device instructions
+in your own terminal. Never paste login codes or tokens into agent prompts.
+
+```sh
+just login-codex
+just login-claude
+just login-coderabbit
+just auth-status
+just review-usage
+```
+
+External Docker volumes `agentic-codex`, `agentic-claude` and
+`agentic-coderabbit` survive rebuilds and are shared across trusted clones
+on this Docker engine. Each role sees only its provider's state. The development
+shell has none. Local CLIs contact their providers and may transmit source
+and prompts. Check your organization's policy before use. No extra server
+is required. GitHub Actions runs separately when enabled on GitHub.
+
+## Daily workflow
+
+Run from the host. Start with a committed specification or an explicit task
+and acceptance criteria. Replace the example paths with your project's.
+
+```sh
+git switch -c feat/export-report
+just accept 'Cover the export contract in docs/export.md, including empty input.'
+git diff
+git status --short
+# Inspect the new tests and confirm expected failures before committing them.
+git add tests/acceptance
+git commit -m 'test(export): cover the export contract'
+just implement 'Implement docs/export.md. Delegate independent work and run just verify.'
+just verify
+just review main
+just rabbit main
+```
+
+Inspect untracked files too. Commit all intended changes before review.
+Use a local base ref such as `origin/main` if needed. Claude receives the
+tracked diff from the merge base and reads the checkout. CodeRabbit uses
+its major severity gate and included usage only. A missing review, quota
+error or incomplete result blocks completion. Follow the
+[quality gates](docs/quality-gates.md) for dispositions and remediation.
+Pass confirmed findings to `just implement '…'`, then verify and review again.
+Leave pushes and merges to the maintainer.
+
+Use `just` to list commands. `just shell` opens the optional persistent Dev
+Container. `just stop` removes that development environment. Run roles in
+sequence so they see a stable checkout. Codex may create isolated Git worktrees
+inside its own container for parallel work and must integrate results before
+it exits. Changes outside the mounted workspace are ephemeral.
+
+## Integrate into an application
+
+1. For a new project, start from the template and make an initial commit.
+   For an existing project such as Atlas-go, create a branch and merge in
+   `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
+   `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, hook tests, ignore
+   rules and quality contract. Preserve existing hooks, instructions, CI,
+   application Compose files and lockfiles. `just hooks` sets the repository's
+   hooks path to `.githooks`. Reconcile any existing hook manager first.
+2. Pin application runtimes and package managers in `mise.toml`, for example
+   Go for a Go application. Run `just init` after changes. Only that file enters
+   the build context alongside the Dockerfile. Node supports the agent tools.
+   Python is optional. When needed use `uv python install <version>` and
+   `mise sync python --uv`. Acquire dependencies through Socket Firewall
+   where supported, for example `sfw npm ci` or `sfw uv sync --locked`.
+   Stop on a firewall block. The image bootstraps sfw through mise.
+3. Keep independent tests under `tests/acceptance/`. If the application uses
+   another location, update both Compose mounts, Claude permissions and
+   instructions, and the test recipe together. Put language-specific checks
+   in the [application recipes](docs/quality-gates.md). Include them in
+   `just verify` and provision the same tools in CI. This template itself
+   checks formatting, hook syntax, JSON and Git hook behavior. `just build`
+   validates Compose and builds the image. CI also smoke-tests the CLIs.
+4. Keep application services in the application's own Compose project.
+   Start them from the host with its existing commands or `docker compose up -d`.
+   For access by service name, attach the relevant development services to
+   the application's external development network in `.devcontainer/compose.yaml`.
+   Use test data only. Run Docker-dependent checks on the host or CI runner.
+   Stop application services separately with the application's own commands.
+
+## Boundaries and troubleshooting
+
+- The containers run as a non-root user with all capabilities dropped and
+  privilege escalation disabled. Codex runs without an inner sandbox inside
+  this container because nested namespace creation can fail under Docker.
+  Never copy that invocation onto the host. It can write the checkout and Git
+  metadata. Inspect changed recipes, hooks and configuration before running
+  them on the host. Treat the image and project as trusted code.
+- Claude can write only the acceptance directory in the checkout. Codex sees
+  it read-only. Both reviewers have read-only checkout mounts. Claude denies
+  unlisted tool operations without prompting. A denied operation or missing
+  test output needs investigation even when a CLI exits successfully.
+- For stale tooling or a missing image, run `just stop`, `just init` and
+  `just versions`. Run `just validate` for Compose errors. Use a normal clone
+  with a .git directory since linked host worktrees reference outside paths.
+- For authentication failures check the active Docker context, volume
+  ownership and `just auth-status`. Reauthenticate only the affected provider.
+  Never delete volumes to repair a login. If CodeRabbit has no included
+  reviews left, wait for reset. Never authorize paid review credits.
