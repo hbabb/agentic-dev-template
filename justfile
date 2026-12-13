@@ -74,7 +74,7 @@ implement task:
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
     [[ "$(git rev-parse --verify -q refs/heads/main || true)" == "$main" ]]
     git merge-base --is-ancestor "$before" HEAD
-    git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg <<<"$subject"; done
+    git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg /dev/stdin <<<"$subject"; done
     git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- "${protected[@]}"
     git -c core.fsmonitor=false diff --cached --exit-code HEAD -- "${protected[@]}"
 
