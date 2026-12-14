@@ -6,6 +6,7 @@ compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
 export CODEX_BASELINE := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev" / project / "baseline"
 protected := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
+auth_volumes := "agentic-codex agentic-claude agentic-coderabbit"
 export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
 export DEV_GID := `id -g`
@@ -15,7 +16,7 @@ default:
 
 # Build once and reuse existing external logins.
 init: hooks build
-    @for volume in agentic-codex agentic-claude agentic-coderabbit; do docker volume create "$volume"; done
+    @for volume in {{ auth_volumes }}; do docker volume create "$volume"; done
     @just versions
 
 hooks:
@@ -26,10 +27,31 @@ validate:
     test -d docs/adr && test -d .github/workflows && test -f tests/workflow.sh
     {{ compose }} --profile agents config --quiet
 
-build: validate
+# Inspect metadata only. Docker initializes empty volumes on first use.
+check-volumes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    existing="$(docker volume ls -q)"
+    for volume in {{ auth_volumes }}; do
+        grep -Fxq "$volume" <<<"$existing" || continue
+        if ! docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user "$DEV_UID:$DEV_GID" --mount "type=volume,src=$volume,dst=/state,readonly,volume-nocopy" \
+            debian:trixie-slim sh -ec '
+                exec 2>/dev/null
+                present=$(find /state -mindepth 1 -printf x -quit)
+                [ -n "$present" ] || exit 0
+                mismatch=$(find /state -xdev ! -uid "$(id -u)" -printf x -quit)
+                [ -z "$mismatch" ]
+            '; then
+            echo "Cannot confirm $volume belongs to UID $DEV_UID. See README before rebuilding." >&2
+            exit 1
+        fi
+    done
+
+build: validate check-volumes
     {{ compose }} build development
 
-dev:
+dev: check-volumes
     COMPOSE_PROJECT_NAME={{ project }} devcontainer up --workspace-folder .
 
 shell: dev
