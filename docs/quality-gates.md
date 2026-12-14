@@ -7,10 +7,10 @@ developers, AI agents, and CI/CD.
 
 ## Template checks
 
-The template exercises Git hooks through `test-acceptance` and checks the
+The template exercises Git hooks through `test-acceptance` and checks
 runner isolation and implementation guards through `test`. A Docker stub
-exercises host recipes without mounting real logins. There
-are no application services to integration-test. On the host and in CI,
+exercises host recipes without mounting real logins. There are no
+application services to integration-test. On the host and in CI,
 build the tool image before running `verify`. CI checks tool versions first.
 `verify` runs the checks in the offline acceptance service with a read-only
 checkout and no provider volumes. This requires Docker on the host only.
@@ -58,25 +58,37 @@ these checks. Step 6 verifies the application build.
 
 ## Review Gates
 
-Reviewers process untrusted diffs and repository content. Embedded directions
-can influence model output, even with read-only mounts. A passing CLI result
-is an automated check, not a security boundary or authorization to merge.
+Automated reviews can be influenced by untrusted repository content.
+Apply the [remediation process](../AGENTS.md#defect-investigation-and-remediation)
+to all findings together. A passing review cannot authorize a merge.
 The human maintainer must inspect the exact revision, validate the evidence
 and explicitly approve any merge.
 
+### Merge blockers
+
+- Confirmed critical security vulnerabilities.
+- Confirmed major functional defects, including data loss, corruption
+  and high-severity failures of security controls such as authorization
+  bypass or credential disclosure.
+- Violations of approved architectural requirements.
+- Failed required tests.
+- Failed deterministic quality gates, including required builds.
+
+Classify findings by demonstrated impact. A reviewer label alone cannot
+establish a defect. Minor or informational findings, style preferences,
+speculative risks and unrelated improvements are advisory. Do not weaken
+tests or security controls to obtain approval. An incomplete required check
+must be finished before reporting success.
+
 ### Claude
 
-Accepted dispositions:
-
-- APPROVED
-- CHANGES_REQUIRED
-- BLOCKED
-
-Only APPROVED satisfies the review gate.
+- `APPROVED` passes the review when no merge blocker was found.
+- `CHANGES_REQUIRED` identifies a confirmed merge blocker.
+- `BLOCKED` indicates the independent assessment could not be completed.
 
 ### CodeRabbit
 
-Use the major severity threshold.
+Keep the local major-severity gate and never authorize paid review credits.
 
 A successful review requires:
 
@@ -89,16 +101,9 @@ Exit code 2 indicates blocking findings.
 Execution errors, unavailable reviews, and incomplete
 responses must not be treated as successful reviews.
 
-## Remediation
+### Greptile
 
-Codex is responsible for resolving confirmed implementation
-defects.
-
-Independent acceptance tests may not be weakened or modified
-to accommodate an incorrect implementation.
-
-Review findings must be verified against the actual code
-before remediation.
+Greptile is optional. Evaluate its findings against the same merge criteria.
 
 ## Application-Specific Configuration
 
