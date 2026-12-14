@@ -91,10 +91,10 @@ after Codex exits. Review requires a clean checkout. Commit intended changes
 and set aside unrelated work. Ignored files in protected paths and Git index
 flags that hide changes (`assume-unchanged`, `skip-worktree`) block implementation
 and review. Inspect flagged files with `git ls-files -v` before clearing flags.
-Fetch the intended base before implementation. Both local reviews resolve
+Fetch the intended base before implementation. The review commands resolve
 `main` or `origin/main` to a merge-base commit. For other branches, record
-the full commit ID before implementation and pass that ID to both recipes.
-Both reviewers reject short hashes, other mutable refs, revision expressions
+the full commit ID before implementation and pass that ID to the review recipes.
+They reject short hashes, other mutable refs, revision expressions
 and empty comparisons. Claude reads the committed diff and checkout.
 CodeRabbit receives the commit ID and applies its major
 severity gate. Check `just review-usage` first. To prevent paid overages,
@@ -103,9 +103,10 @@ On demand in CodeRabbit and never approve credit use. The CLI recipe does
 not request credits, but Automatic continuation can bill overages.
 A missing review, quota error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
-Pass confirmed findings to `just implement '…'`, then verify and review again.
-With the CodeRabbit GitHub app installed, automatic review covers non-draft
-pull requests and subsequent pushes. The template disables automatic guideline
+Group findings by cause and apply the [remediation process](AGENTS.md#defect-investigation-and-remediation)
+before delegating a fix. Reverify the affected paths and the final revision.
+The CodeRabbit GitHub app reviews non-draft PRs and subsequent pushes with
+the chill profile. Findings below major are advisory for automatic approval. The template disables automatic guideline
 discovery so a PR cannot add review policy through a new instruction file.
 The local CLI receives `AGENTS.md` and the quality contract explicitly.
 Run the local reviews on the final revision before requesting a push.
@@ -116,11 +117,24 @@ The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
 `git commit -m 'revert: describe the change'` for reverts.
 
+### Optional Greptile review
+
+If your team uses [Greptile CLI](https://www.greptile.com/docs/code-review/greptile-cli),
+sign in on the host with `greptile login`. Run `greptile config --json` to inspect
+the effective settings. Before opening a PR, use `just greptile main` from a
+clean checkout. This uses the agent mode of the host CLI and sends committed
+changes to Greptile. It does not open a PR. The repository requests critical
+logic feedback and supplies the engineering standards as context. Neither
+`just init` nor verification requires Greptile or its credentials.
+
+### Recovery
+
 Before upgrading, finish any interrupted run with the previous template.
 During implementation the host records the branch, starting commit, checkout
 and Git directory identities, both main refs and policy fingerprints outside
-the checkout. Use the same clone path, host account and `XDG_STATE_HOME` until
-recovery completes. Do not fetch or switch branches during a run.
+the checkout. The marker follows a same-filesystem directory rename.
+Keep the same filesystem, host account and `XDG_STATE_HOME` until recovery
+completes. A copied or recloned workspace has a different identity. Do not fetch or switch branches during a run.
 
 If a run stops, wait for Codex to exit. Inspect the file named by
 `just --evaluate CODEX_BASELINE` (under `~/.local/state` by default), then
@@ -151,7 +165,7 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
 
 1. For a new project, start from the template and make an initial commit.
    For an existing project such as Atlas-go, create a branch and merge in
-   `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
+   `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.greptile/`, `.coderabbit.yaml`, `.githooks/`,
    `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, tests (including `tests/workflow.sh`), ignore
    rules, `docs/adr/` and quality contract. Preserve existing hooks, instructions, CI,
    application Compose files and lockfiles. `just hooks` sets the repository's
@@ -169,7 +183,7 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
    instructions, and the test recipe together. Put language-specific checks
    in the [application recipes](docs/quality-gates.md). Include them in
    `just verify` and provision the same tools in CI. This template itself
-   checks formatting, JSON, Git hooks and implementation recovery. `just build`
+   checks the [template tooling](#quality-tools), Git hooks and recovery. `just build`
    checks role mounts, network isolation and UID synchronization before building the image. CI also smoke-tests the CLIs.
 4. Keep application services in the application's own Compose project.
    Start them from the host with its existing commands or `docker compose up -d`.
@@ -177,6 +191,25 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
    the application's external development network in `.devcontainer/compose.yaml`.
    Use test data only. Run Docker-dependent checks on the host or CI runner.
    Stop application services separately with the application's own commands.
+
+## Quality tools
+
+Run `just format` to format the Justfile and shell scripts. Inspect changes
+before committing. `just verify` checks formatting, runs ShellCheck on hooks
+and test scripts, Hadolint on the development image, and actionlint and
+offline zizmor on GitHub Actions. CI uses the same image and commands.
+Pin tools in `mise.toml` and rebuild after version changes.
+
+Choose application checks in the adopting project. Keep fast formatting,
+linting and unit tests offline. Run service-dependent tests separately with
+development data. Typical starting points include the following.
+
+| Stack | Formatting and analysis | Tests |
+| --- | --- | --- |
+| Go (Atlas-go) | gofmt, go vet, staticcheck | go test ./... |
+| Python | Ruff format and check | pytest via uv |
+| TypeScript | Prettier, ESLint, tsc --noEmit | Project test runner |
+| Rust | cargo fmt, cargo clippy | cargo test |
 
 ## Boundaries and troubleshooting
 

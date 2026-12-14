@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Git's revert sequencer can skip commit-msg, including with --edit.
 case "$(head -n 1 "$1")" in
-    'Revert "'*|'Reapply "'*|*' *** SAY WHY WE ARE REVERTING ON THE TITLE LINE ***'*)
+    'Revert "'* | 'Reapply "'* | *' *** SAY WHY WE ARE REVERTING ON THE TITLE LINE ***'*)
         echo 'Use git revert --no-commit followed by git commit -m "revert: description".' >&2
         exit 1
         ;;

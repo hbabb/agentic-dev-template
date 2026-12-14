@@ -4,9 +4,11 @@ set positional-arguments
 project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$1")
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
-export CODEX_BASELINE := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev" / project / "baseline"
-protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows"
-protected := protected_mounts + " .gitmodules ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
+export AGENTIC_STATE_ROOT := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev"
+export CODEX_BASELINE := AGENTIC_STATE_ROOT / `stat -c '%d-%i' .` / "baseline"
+shell_sources := ".githooks/* tests/*.sh tests/acceptance/*.sh"
+protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude .greptile mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows"
+protected := protected_mounts + " .gitmodules ':(glob)**/.gitattributes' ':(glob)**/.greptile/**' ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
 auth_volumes := "agentic-codex agentic-claude agentic-coderabbit"
 export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
@@ -132,11 +134,11 @@ _check-memory:
     @# Git status can run a child Git process using a nested checkout's own settings.
     @nested="$(find . -path ./.git -prune -o -name .git -print -quit)"; [[ -z "$nested" ]] || { echo "Nested Git checkout: $nested"; exit 1; }
     @if [[ -L .worktrees ]]; then echo "Use a real .worktrees directory"; exit 1; fi
-    @find . -path ./.git -prune -o ! -type d \( -name 'CLAUDE*.md' -o -name .mcp.json -o -name .claude -o -path '*/.claude/*' \) -exec git --literal-pathspecs ls-files --error-unmatch -- {} + >/dev/null || { echo "Cannot verify reviewer instructions against tracked files"; exit 1; }
+    @find . -path ./.git -prune -o ! -type d \( -name 'CLAUDE*.md' -o -name .mcp.json -o -name .claude -o -path '*/.claude/*' -o -name .greptile -o -path '*/.greptile/*' \) -exec git --literal-pathspecs ls-files --error-unmatch -- {} + >/dev/null || { echo "Cannot verify reviewer instructions against tracked files"; exit 1; }
 
 _ready:
     @if [[ -e "$CODEX_BASELINE" ]]; then echo "Inspect $CODEX_BASELINE and the checkout, then run just recover"; exit 1; fi
-    @if [[ -e .git/info/codex-baseline ]]; then echo "Finish the pending run with the previous template before upgrading"; exit 1; fi
+    @if [[ -e .git/info/codex-baseline || -e "$AGENTIC_STATE_ROOT/{{ project }}/baseline" ]]; then echo "Finish the pending run with the previous template before upgrading"; exit 1; fi
 
 # Record both committed policy and actual files, independent of Git index flags.
 _snapshot:
@@ -153,7 +155,7 @@ _clean-protected:
 
 # Write only independent acceptance tests.
 accept task: _ready _check-memory (check-volumes "claude")
-    @{{ run }} -T claude-test claude --strict-mcp-config --setting-sources project --tools Read,Glob,Grep,Write,Edit --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
+    @{{ run }} -T claude-test claude --strict-mcp-config --setting-sources project --tools Read,Glob,Grep,Write,Edit --agent test-engineer --permission-mode dontAsk -p "Write Bash suites directly in tests/acceptance/*.sh only. $1" </dev/null
     just test-acceptance
 
 # Docker supplies the sandbox. Keep the checkout free of secrets.
@@ -228,19 +230,25 @@ review-usage: (check-volumes "coderabbit")
 rabbit base="main": _review-ready (check-volumes "coderabbit")
     @base="$(just _base "$1")" && {{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md </dev/null
 
+# Optional host CLI. Uses the same clean committed comparison as the other reviewers.
+greptile base="main": _review-ready
+    @base="$(just _base "$1")" && greptile review --agent -b "$base"
+
 format:
-    just --unstable --fmt
+    {{ run }} -T development bash -ec 'just --unstable --fmt; shfmt -i 4 -ci -w {{ shell_sources }}'
 
 format-check:
     git diff --check "$(git hash-object -t tree /dev/null)"
     just --unstable --fmt --check
+    shfmt -i 4 -ci -d {{ shell_sources }}
 
 lint:
-    bash -n .githooks/pre-commit
-    bash -n .githooks/commit-msg
-    bash -n .githooks/prepare-commit-msg
-    bash -n tests/workflow.sh
-    jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
+    for script in {{ shell_sources }}; do bash -n "$script"; done
+    shellcheck -s bash {{ shell_sources }}
+    hadolint .devcontainer/Dockerfile
+    actionlint
+    zizmor --offline .github/workflows
+    jq -e . .devcontainer/devcontainer.json .claude/settings.json .greptile/*.json >/dev/null
 
 test: _ready
     {{ run }} -T acceptance bash tests/workflow.sh

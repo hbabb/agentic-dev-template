@@ -13,8 +13,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # Isolate from the caller's repository and Git configuration.
-# shellcheck disable=SC2046 # The variable names must be word-split.
-unset $(git rev-parse --local-env-vars)
+git_vars="$(git rev-parse --local-env-vars)"
+while read -r name; do unset "$name"; done <<<"$git_vars"
 export HOME="$work" XDG_CONFIG_HOME="$work" LC_ALL=C
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -229,7 +229,7 @@ expect reject 'reference revert with core.commentChar=; and unchanged message' \
 
 # A revert of a historical revert generates a different subject.
 prepare feat/valid-name
-echo content > "$repo/file"
+echo content >"$repo/file"
 git -C "$repo" add file
 fixture_commit 'Revert "feat: remove file"'
 enable_hooks

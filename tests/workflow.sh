@@ -7,13 +7,14 @@ grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
 grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
 
 # Detach disposable repositories from Git variables inherited from hooks.
-unset $(git rev-parse --local-env-vars)
+git_vars="$(git rev-parse --local-env-vars)"
+while read -r name; do unset "$name"; done <<<"$git_vars"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export PATH="$work:$PATH" XDG_RUNTIME_DIR="$work" XDG_STATE_HOME="$work"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-cat > "$work/docker" <<'STUB'
+cat >"$work/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 if [[ $1 == volume && $2 == ls ]]; then
@@ -64,6 +65,13 @@ case "$scenario" in
         echo changed >> AGENTS.md
         test -z "$(git status --porcelain)" ;;
     adr) echo changed >> docs/adr/0001-local-development.md; git add docs/adr ;;
+    staged-attributes|committed-attributes)
+        mkdir src
+        echo 'app.go -diff' >src/.gitattributes
+        git add src/.gitattributes
+        if [[ $scenario == committed-attributes ]]; then
+            git commit --quiet -m 'chore: change nested diff policy'
+        fi ;;
     workflow)
         echo changed >> .github/workflows/verify.yml
         git commit --quiet -am 'ci: simulate workflow edit' ;;
@@ -92,11 +100,22 @@ case "$scenario" in
         mv "$XDG_STATE_HOME/copied-git" .git
         exit 42 ;;
     success|interrupted)
+        if [[ $scenario == interrupted ]]; then
+            echo change > implementation.txt
+            git add implementation.txt
+        fi
         git commit --quiet --allow-empty -m 'test(workflow): simulate implementation' -m 'A separate body.'
         if [[ $scenario == interrupted ]]; then exit 42; fi ;;
 esac
 STUB
 chmod +x "$work/docker"
+# Never call an installed Greptile CLI or a review provider from a fixture.
+cat >"$work/greptile" <<'STUB'
+#!/bin/sh
+touch "$XDG_STATE_HOME/launched"
+echo "$*" > "$XDG_STATE_HOME/greptile-args"
+STUB
+chmod +x "$work/greptile"
 
 reject() {
     if just "$@" >"$work/log" 2>&1; then
@@ -107,7 +126,7 @@ reject() {
 
 export scenario
 for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
-    origin-created origin-moved folded nested gitlink staged-link redirected replaced interrupted; do
+    staged-attributes committed-attributes origin-created origin-moved folded nested gitlink staged-link redirected replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
@@ -122,11 +141,13 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             git switch -qc test/imported
             git commit --quiet --allow-empty -m $'feat:\nmissing first-line description'
             git switch -q test/workflow-fixture
-            git config core.hooksPath .githooks ;;
+            git config core.hooksPath .githooks
+            ;;
         origin-moved) git update-ref refs/remotes/origin/main HEAD ;;
         replaced) cp -R .git "$work/copied-git" ;;
     esac
-    baseline="$XDG_STATE_HOME/agentic-dev/$(just --evaluate project)/baseline"
+    baseline="$(just --evaluate CODEX_BASELINE)"
+    start="$(git rev-parse HEAD)"
     rm -f "$work/launched"
     if [[ $scenario == success ]]; then
         just implement fixture
@@ -134,21 +155,33 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         reject implement fixture
         test -s "$baseline"
         case "$scenario" in
-            assume-unchanged|skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
-            hidden-*|origin-*|gitlink|staged-link) grep -q 'Review base or policy changed' "$work/log" ;;
+            assume-unchanged | skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
+            hidden-* | origin-* | gitlink | staged-link) grep -q 'Review base or policy changed' "$work/log" ;;
+            *-attributes) grep -Fq "src/.gitattributes" "$work/log" ;;
             folded) grep -q "Invalid commit message" "$work/log" ;;
             nested) grep -q "Nested Git" "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
     fi
-    test -f "$work/launched" || { cat "$work/log" >&2; exit 1; }
+    test -f "$work/launched" || {
+        cat "$work/log" >&2
+        exit 1
+    }
     if [[ $scenario == interrupted || $scenario == replaced ]]; then
         rm "$work/launched"
+        if [[ $scenario == interrupted ]]; then
+            cd "$work"
+            mv interrupted moved
+            cd moved
+            test "$(just --evaluate CODEX_BASELINE)" = "$baseline"
+        fi
         scenario=success reject implement fixture
         reject verify
         grep -q "just recover" "$work/log"
-        reject review HEAD
-        reject rabbit HEAD
+        for reviewer in review rabbit greptile; do
+            reject "$reviewer" "$start"
+            grep -q "just recover" "$work/log"
+        done
         test ! -e "$work/launched"
         if [[ $scenario == replaced ]]; then
             reject recover
@@ -170,11 +203,12 @@ review_blocked() {
     rm -f "$work/launched"
     reject review "$1"
     reject rabbit "$1"
+    reject greptile "$1"
     test ! -e "$work/launched"
 }
 review_blocked "$base" # Different commits, identical trees.
 review_blocked "$(git rev-parse HEAD)"
-echo implementation > app.txt
+echo implementation >app.txt
 git add app.txt
 git commit --quiet -m 'feat: implement the change'
 for ref in release refs/heads/release HEAD HEAD~1; do
@@ -192,8 +226,10 @@ git update-ref refs/remotes/origin/main "$base"
 for ref in main origin/main "$base"; do
     test "$(just _base "$ref")" = "$base"
 done
-just review main > /dev/null
+just review main >/dev/null
 grep -q '^+implementation' "$work/diff"
+just greptile main
+grep -Fxq "review --agent -b $base" "$work/greptile-args"
 just rabbit origin/main
 grep -Fq -- "--base-commit=$base" "$work/rabbit"
 grep -Fq -- '--committed' "$work/rabbit"
@@ -207,7 +243,7 @@ touch extra.txt
 review_blocked main
 rm extra.txt
 mkdir -p tests/acceptance
-echo 'tests/acceptance/local.sh' >> .git/info/exclude
+echo 'tests/acceptance/local.sh' >>.git/info/exclude
 touch tests/acceptance/local.sh
 reject _clean-protected
 review_blocked main
@@ -217,15 +253,15 @@ rm tests/acceptance/local.sh
 
 # An ignored tree can contain a nested Git checkout that git ls-files skips.
 mkdir -p .worktrees/task
-echo '.worktrees/' >> .git/info/exclude
-for file in CLAUDE.md .mcp.json .claude/settings.local.json; do
+echo '.worktrees/' >>.git/info/exclude
+for file in CLAUDE.md .mcp.json .claude/settings.local.json .greptile/config.json; do
     mkdir -p ".worktrees/task/$(dirname "$file")"
     touch ".worktrees/task/$file"
     reject _check-memory
     grep -q "Cannot verify reviewer instructions" "$work/log"
     rm ".worktrees/task/$file"
 done
-rmdir .worktrees/task/.claude
+rmdir .worktrees/task/.claude .worktrees/task/.greptile
 git init -q .worktrees/task
 reject _check-memory
 grep -q "Nested Git checkout" "$work/log"
@@ -235,7 +271,7 @@ reject _check-memory
 rm scratch/CLAUDE.md
 reject _check-memory
 mv scratch/.git "$work/nested-repo"
-echo 'gitdir: ../.git' > scratch/.git
+echo 'gitdir: ../.git' >scratch/.git
 reject _check-memory
 rm scratch/.git
 mkdir -p component/.claude
@@ -251,13 +287,13 @@ for provider in codex claude coderabbit; do
     export wrong_owner="$provider"
     reject check-volumes
     reject "login-$provider"
-    : > "$work/status"
+    : >"$work/status"
     reject auth-status
-    test "$(wc -l < "$work/status")" -eq 2
+    test "$(wc -l <"$work/status")" -eq 2
     if grep -q "$provider" "$work/status"; then exit 1; fi
     unset wrong_owner
     # Recheck image identity even after migrating the provider files.
-    image_uid="$(( $(id -u) + 1 ))" reject "login-$provider"
+    image_uid="$(($(id -u) + 1))" reject "login-$provider"
     grep -q 'just build' "$work/log"
 done
 test ! -e "$work/launched"
@@ -268,16 +304,16 @@ test -f "$work/login"
 # Exercise each public test entry point and every failure in its call order.
 mkdir -p tests/acceptance
 for script in tests/workflow.sh tests/acceptance/template.sh; do
-    echo 'touch "$XDG_STATE_HOME/host-run"' > "$script"
+    printf 'touch %q\n' "$work/host-run" >"$script"
 done
 check_steps() {
     local expected="$1" before="" step
     shift
-    : > "$work/steps"
+    : >"$work/steps"
     just "$@"
     test "$(paste -sd ' ' "$work/steps")" = "$expected"
     for step in $expected; do
-        : > "$work/steps"
+        : >"$work/steps"
         fail_step="$step" reject "$@"
         before="${before:+$before }$step"
         test "$(paste -sd ' ' "$work/steps")" = "$before"

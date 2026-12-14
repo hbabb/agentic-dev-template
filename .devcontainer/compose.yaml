@@ -49,6 +49,7 @@ services:
       - ../.devcontainer:/workspace/.devcontainer:ro
       - ../.codex:/workspace/.codex:ro
       - ../.claude:/workspace/.claude:ro
+      - ../.greptile:/workspace/.greptile:ro
       - ../mise.toml:/workspace/mise.toml:ro
       - ../justfile:/workspace/justfile:ro
       - ../AGENTS.md:/workspace/AGENTS.md:ro
