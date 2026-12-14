@@ -11,6 +11,12 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 cat > "$work/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+if [[ $1 == volume && $2 == ls ]]; then exit 0; fi
+if [[ " $* " == *" run "*" acceptance "* ]]; then
+    [[ "$*" == *tests/acceptance/* ]] || exit 0
+    touch "$XDG_STATE_HOME/acceptance"
+    exit "${suite_status:-0}"
+fi
 touch "$XDG_STATE_HOME/launched"
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
@@ -97,4 +103,47 @@ for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
             just implement fixture
         fi
     fi
+done
+
+# A release branch or revision expression can move while Codex owns the ref store.
+base="$(git rev-parse HEAD~1)"
+git branch main "$base"
+git update-ref refs/remotes/origin/main "$base"
+git branch release HEAD
+for ref in main origin/main "$base"; do
+    test "$(just _base "$ref")" = "$base"
+done
+for ref in release refs/heads/release HEAD HEAD~1; do
+    reject _base "$ref"
+done
+
+# An ignored tree can contain a nested Git checkout that git ls-files skips.
+mkdir -p .worktrees/task
+echo '.worktrees/' >> .git/info/exclude
+touch .worktrees/task/CLAUDE.md
+reject _check-memory
+git init -q .worktrees/task
+for file in CLAUDE.md .mcp.json .claude/settings.local.json; do
+    mkdir -p ".worktrees/task/$(dirname "$file")"
+    touch ".worktrees/task/$file"
+    reject _check-memory
+    rm ".worktrees/task/$file"
+done
+rmdir .worktrees/task/.claude
+just _check-memory
+
+# Neither public recipe may execute an uncommitted suite on the host.
+mkdir -p tests/acceptance .devcontainer .claude
+echo '{}' > .devcontainer/devcontainer.json
+echo '{}' > .claude/settings.json
+touch tests/workflow.sh
+echo 'touch "$XDG_STATE_HOME/host-run"' > tests/acceptance/template.sh
+for recipe in verify test-acceptance; do
+    just "$recipe"
+    test ! -e "$work/host-run"
+    test -f "$work/acceptance"
+    rm "$work/acceptance"
+    suite_status=42 reject "$recipe"
+    test -f "$work/acceptance"
+    rm "$work/acceptance"
 done
