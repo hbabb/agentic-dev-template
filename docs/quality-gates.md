@@ -41,7 +41,10 @@ Each application must implement the following Just recipes:
 - Verification must not access production services.
 - Verification must not modify independent acceptance tests.
 
-## Verification Order
+## Application verification order
+
+The template builds the development image first to supply the tools for
+these checks. Step 6 verifies the application build.
 
 1. Formatting verification.
 2. Static analysis.

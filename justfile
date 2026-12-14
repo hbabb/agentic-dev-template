@@ -102,8 +102,7 @@ _check-memory:
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @# Git does not descend into nested repositories, even with --others.
     @if [[ -L .worktrees ]]; then echo "Use a real .worktrees directory"; exit 1; fi
-    @hidden="$(find . -path ./.git -prune -o \( -name 'CLAUDE*.md' -o -name .claude -o -name .mcp.json \) ! -path ./CLAUDE.md ! -path ./.claude -print -quit)"; [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }
-    @hidden="$(git ls-files --others -- CLAUDE.md .claude)" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
+    @find . -path ./.git -prune -o ! -type d \( -name 'CLAUDE*.md' -o -name .mcp.json -o -name .claude -o -path '*/.claude/*' \) -exec git --literal-pathspecs ls-files --error-unmatch -- {} + >/dev/null || { echo "Cannot verify reviewer instructions against tracked files"; exit 1; }
 
 _ready:
     @if [[ -e "$CODEX_BASELINE" ]]; then echo "Inspect $CODEX_BASELINE and the checkout, then run just recover"; exit 1; fi

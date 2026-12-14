@@ -20,7 +20,11 @@ if [[ $1 == run ]]; then
     exit
 fi
 if [[ " $* " == *" run "*" acceptance "* ]]; then
-    [[ "$*" == *tests/acceptance/* ]] || exit 0
+    if [[ "$*" == *"acceptance just format-check lint test" ]]; then
+        touch "$XDG_STATE_HOME/checks"
+        exit "${checks_status:-0}"
+    fi
+    [[ "$*" == *tests/acceptance/* ]] || exit 1
     touch "$XDG_STATE_HOME/acceptance"
     exit "${suite_status:-0}"
 fi
@@ -141,6 +145,10 @@ mv .worktrees/task scratch
 touch scratch/CLAUDE.md
 reject _check-memory
 rm scratch/CLAUDE.md
+mkdir -p component/.claude
+touch .mcp.json component/CLAUDE.md component/.claude/settings.json
+git add .mcp.json component
+git commit --quiet -m 'test: include approved reviewer settings'
 just _check-memory
 
 # A private Claude volume must block Claude alone, before launching the agent.
@@ -160,8 +168,13 @@ echo '{}' > .devcontainer/devcontainer.json
 echo '{}' > .claude/settings.json
 touch tests/workflow.sh
 echo 'touch "$XDG_STATE_HOME/host-run"' > tests/acceptance/template.sh
+checks_status=42 reject verify
+test -f "$work/checks"
+test ! -e "$work/acceptance"
+rm "$work/checks"
 for recipe in verify test-acceptance; do
     just "$recipe"
+    if [[ $recipe == verify ]]; then test -f "$work/checks"; fi
     test ! -e "$work/host-run"
     test -f "$work/acceptance"
     rm "$work/acceptance"
