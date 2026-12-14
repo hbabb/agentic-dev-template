@@ -6,13 +6,7 @@
             "Read",
             "Grep",
             "Glob",
-            "Bash(git status *)",
-            "Bash(git diff *)",
-            "Bash(git log *)",
-            "Bash(just test *)",
-            "Bash(just verify *)",
-            "Bash(just lint *)",
-            "Bash(just format *)"
+            "Edit(./tests/acceptance/**)"
         ],
         "deny": [
             "Read(./.env)",

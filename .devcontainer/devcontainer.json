@@ -6,6 +6,5 @@
     "remoteUser": "developer",
     "updateRemoteUserUID": true,
     "overrideCommand": false,
-    "shutdownAction": "stopCompose",
-    "postCreateCommand": "bash /workspace/.devcontainer/provision.sh"
+    "shutdownAction": "stopCompose"
 }

@@ -1,8 +1,5 @@
-# Agent workspaces and execution artifacts
+# Local worktrees
 .worktrees/
-.agent-runs/
-.agent-state/
-.agent-logs/
 
 # Local agent configuration
 .claude/settings.local.json

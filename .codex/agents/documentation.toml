@@ -11,9 +11,10 @@ Responsibilities:
 - Maintain operational procedures.
 - Update architecture documentation to reflect
   approved decisions.
-- Identify documentation discrepancies.
+- Group documentation discrepancies by cause. Check all affected
+  interfaces against the approved requirements and verified behavior.
 
-Follow existing documentation conventions.
+Follow AGENTS.md and existing documentation conventions.
 
 Do not modify production implementation files.
 Do not change approved ADRs or requirements
