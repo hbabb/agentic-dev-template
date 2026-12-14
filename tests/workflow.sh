@@ -6,12 +6,12 @@ unset $(git rev-parse --local-env-vars)
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export PATH="$work:$PATH" XDG_RUNTIME_DIR="$work" XDG_STATE_HOME="$work" HOME="$work"
+export PATH="$work:$PATH" XDG_RUNTIME_DIR="$work" XDG_STATE_HOME="$work"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 cat > "$work/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-touch "$HOME/launched"
+touch "$XDG_STATE_HOME/launched"
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
     adr) echo changed >> docs/adr/0001-local-development.md; git add docs/adr ;;
@@ -34,8 +34,8 @@ case "$scenario" in
     replaced)
         # Simulate an interrupted run that left a different Git directory
         # with the same refs, branch and config but no in-checkout marker.
-        mv .git "$HOME/original-git"
-        mv "$HOME/copied-git" .git
+        mv .git "$XDG_STATE_HOME/original-git"
+        mv "$XDG_STATE_HOME/copied-git" .git
         exit 42 ;;
     success|interrupted)
         git commit --quiet --allow-empty -m 'test(workflow): simulate implementation'
