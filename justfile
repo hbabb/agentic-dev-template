@@ -152,4 +152,4 @@ test-acceptance:
 _verify-ready:
     @if [[ "${CODEX_IMPLEMENTING:-}" != 1 ]]; then just _ready; fi
 
-verify: _verify-ready format-check lint test-acceptance test
+verify: _verify-ready format-check lint test test-acceptance
