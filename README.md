@@ -84,8 +84,8 @@ just rabbit main
 
 `just accept` returns a nonzero status when the suite fails. Check the output
 to distinguish expected failures from authoring or infrastructure errors.
-Run `just verify` and `just test-acceptance` from the host after `just init`.
-Both delegate test execution to the offline, read-only acceptance service.
+Run `just verify`, `just test` and `just test-acceptance` on the host after
+`just init`. All delegate test execution to the offline, read-only acceptance service.
 Inside Codex, run project unit checks only. The host runs final verification
 after Codex exits. Review requires a clean checkout. Commit intended changes
 and set aside unrelated work. Ignored files in protected paths and Git index

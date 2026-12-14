@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Exercise the host-side Just guards without Docker or provider accounts.
+# Verify the real runner first, then exercise host recipes with a Docker stub.
 set -euo pipefail
+[[ $PWD == /workspace && ! -w /workspace && ! -S /var/run/docker.sock ]]
+[[ "$(ls /sys/class/net)" == lo ]]
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+
 # Detach disposable repositories from Git variables inherited from hooks.
 unset $(git rev-parse --local-env-vars)
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,14 +33,17 @@ if [[ $1 == run ]]; then
     [[ -z ${wrong_owner:-} || "$*" != *"src=agentic-$wrong_owner,"* ]]
     exit
 fi
-if [[ " $* " == *" run "*" acceptance "* ]]; then
-    if [[ "$*" == *"acceptance just format-check lint test" ]]; then
-        touch "$XDG_STATE_HOME/checks"
-        exit "${checks_status:-0}"
-    fi
-    [[ "$*" == *tests/acceptance/* ]] || exit 1
-    touch "$XDG_STATE_HOME/acceptance"
-    exit "${suite_status:-0}"
+case " $* " in
+    *" acceptance just format-check lint "*) step=checks ;;
+    *" acceptance bash tests/workflow.sh "*) step=workflow ;;
+    *" acceptance bash "*tests/acceptance/*) step=suite ;;
+    *" claude-test claude "*" --agent test-engineer "*) step=author ;;
+    *) step= ;;
+esac
+if [[ -n $step ]]; then
+    echo "$step" >> "$XDG_STATE_HOME/steps"
+    if [[ $step == "${fail_step:-}" ]]; then exit 42; fi
+    exit 0
 fi
 touch "$XDG_STATE_HOME/launched"
 case "$*" in
@@ -230,23 +238,26 @@ image_uid="$(( $(id -u) + 1 ))" reject login-claude
 grep -q 'just build' "$work/log"
 test ! -e "$work/launched"
 
-# Neither public recipe may execute an uncommitted suite on the host.
-mkdir -p tests/acceptance .devcontainer .claude
-echo '{}' > .devcontainer/devcontainer.json
-echo '{}' > .claude/settings.json
-touch tests/workflow.sh
-echo 'touch "$XDG_STATE_HOME/host-run"' > tests/acceptance/template.sh
-checks_status=42 reject verify
-test -f "$work/checks"
-test ! -e "$work/acceptance"
-rm "$work/checks"
-for recipe in verify test-acceptance; do
-    just "$recipe"
-    if [[ $recipe == verify ]]; then test -f "$work/checks"; fi
-    test ! -e "$work/host-run"
-    test -f "$work/acceptance"
-    rm "$work/acceptance"
-    suite_status=42 reject "$recipe"
-    test -f "$work/acceptance"
-    rm "$work/acceptance"
+# Exercise each public test entry point and every failure in its call order.
+mkdir -p tests/acceptance
+for script in tests/workflow.sh tests/acceptance/template.sh; do
+    echo 'touch "$XDG_STATE_HOME/host-run"' > "$script"
 done
+check_steps() {
+    local expected="$1" before="" step
+    shift
+    : > "$work/steps"
+    just "$@"
+    test "$(paste -sd ' ' "$work/steps")" = "$expected"
+    for step in $expected; do
+        : > "$work/steps"
+        fail_step="$step" reject "$@"
+        before="${before:+$before }$step"
+        test "$(paste -sd ' ' "$work/steps")" = "$before"
+    done
+    test ! -e "$work/host-run"
+}
+check_steps workflow test
+check_steps suite test-acceptance
+check_steps 'author suite' accept fixture
+check_steps 'checks workflow suite' verify

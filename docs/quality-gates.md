@@ -8,7 +8,8 @@ developers, AI agents, and CI/CD.
 ## Template checks
 
 The template exercises Git hooks through `test-acceptance` and checks the
-implementation and recovery guards with a Docker stub through `test`. There
+runner isolation and implementation guards through `test`. A Docker stub
+exercises host recipes without mounting real logins. There
 are no application services to integration-test. On the host and in CI,
 build the tool image before running `verify`. CI checks tool versions first.
 `verify` runs the checks in the offline acceptance service with a read-only

@@ -211,13 +211,13 @@ lint:
     bash -n tests/workflow.sh
     jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
 
-test:
-    bash tests/workflow.sh
+test: _ready
+    {{ run }} -T acceptance bash tests/workflow.sh
 
 # Host entry points. Neither suite runs in the caller's shell.
 test-acceptance: _ready
     {{ run }} -T acceptance bash -ec 'test -f tests/acceptance/template.sh; for suite in tests/acceptance/*.sh; do bash "$suite"; done'
 
 verify: _ready
-    {{ run }} -T acceptance just format-check lint test
-    just test-acceptance
+    {{ run }} -T acceptance just format-check lint
+    just test test-acceptance
