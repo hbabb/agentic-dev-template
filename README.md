@@ -86,7 +86,9 @@ Both delegate test execution to the offline, read-only acceptance service.
 Inside Codex, run project unit checks only. The host runs final verification
 after Codex exits. Inspect untracked files too. Commit all intended changes before review.
 Fetch the intended base before implementation. Both local reviews resolve
-`main` or `origin/main` to a merge-base commit. Claude reads the tracked diff
+`main` or `origin/main` to a merge-base commit. For other branches, record
+the full commit ID before implementation and pass that ID to both recipes.
+Short hashes, revision expressions and other mutable refs are rejected. Claude reads the tracked diff
 and checkout. CodeRabbit receives the commit ID and applies its major
 severity gate. Check `just review-usage` first. To prevent paid overages,
 set [review continuation](https://docs.coderabbit.ai/changelog) to Off or
@@ -99,7 +101,8 @@ With the CodeRabbit GitHub app installed, automatic review covers non-draft
 pull requests and subsequent pushes. The local CLI checks your checkout.
 Run the local reviews on the final revision before requesting a push.
 An incomplete local review must be reported and retried before delivery.
-Leave pushes and merges to the maintainer.
+The maintainer must inspect the revision and authorize any push or merge.
+Automated verdicts can be influenced by the content being reviewed.
 The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
 `git commit -m 'revert: describe the change'` for reverts.
@@ -127,7 +130,10 @@ Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
 sequence so they see a stable checkout. Codex may create isolated Git worktrees
 inside its own container for parallel work and must integrate results before
-it exits. Changes outside the mounted workspace are ephemeral.
+it exits. Create worktrees outside the checkout, for example under `/tmp`.
+Reviewer instructions inside `.worktrees/` block recovery and review,
+including in ignored nested repositories. Inspect and relocate any such
+worktrees before continuing. Changes outside the mounted workspace are ephemeral.
 
 ## Integrate into an application
 

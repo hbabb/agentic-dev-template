@@ -54,6 +54,12 @@ Each application must implement the following Just recipes:
 
 ## Review Gates
 
+Reviewers process untrusted diffs and repository content. Embedded directions
+can influence model output, even with read-only mounts. A passing CLI result
+is an automated check, not a security boundary or authorization to merge.
+The human maintainer must inspect the exact revision, validate the evidence
+and explicitly approve any merge.
+
 ### Claude
 
 Accepted dispositions:
