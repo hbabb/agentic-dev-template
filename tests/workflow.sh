@@ -59,8 +59,10 @@ case "$*" in
         exit 0 ;;
 esac
 # Mirror the implementation container's Git mount in this Docker stub.
-if [[ -n ${CODEX_TASK_MOUNT:-} ]]; then
-    export GIT_DIR="${CODEX_TASK_MOUNT%:/workspace/.git:rw}" GIT_WORK_TREE="$PWD"
+if [[ ${CODEX_ACCESS:-} == rw ]]; then
+    host="$OLDPWD"
+    test "$PWD" != "$host"
+    test ! -e ignored.txt
     export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test
     export GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
 fi
@@ -91,9 +93,10 @@ case "$scenario" in
         echo changed >> "$policy"
         test -z "$(git status --porcelain)" ;;
     origin-created|origin-moved)
-        tip="$(git --git-dir=.git commit-tree HEAD^{tree} -p HEAD -m "test: simulate fetch")"
-        git --git-dir=.git update-ref refs/remotes/origin/main "$tip" ;;
-    folded) git fetch --quiet --no-tags "$PWD/.git" refs/heads/test/imported; git merge --quiet --ff-only FETCH_HEAD ;;
+        tip="$(git -C "$host" commit-tree HEAD^{tree} -p HEAD -m "test: simulate fetch")"
+        git -C "$host" update-ref refs/remotes/origin/main "$tip" ;;
+    divergent) git update-ref HEAD "$(git commit-tree HEAD^{tree} -m 'test: unrelated history')" ;;
+    folded) git fetch --quiet --no-tags "$host/.git" refs/heads/test/imported; git merge --quiet --ff-only FETCH_HEAD ;;
     nested) env -u GIT_DIR -u GIT_WORK_TREE git init -q child ;;
     gitlink|staged-link)
         git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),child"
@@ -102,13 +105,16 @@ case "$scenario" in
     replaced)
         # Simulate an interrupted run that left a different Git directory
         # with the same refs, branch and config but no in-checkout marker.
-        mv .git "$XDG_STATE_HOME/original-git"
-        mv "$XDG_STATE_HOME/copied-git" .git
+        mv "$host/.git" "$XDG_STATE_HOME/original-git"
+        mv "$XDG_STATE_HOME/copied-git" "$host/.git"
         exit 42 ;;
-    success|interrupted)
+    success|interrupted|concurrent|collision|unfinished)
         git update-ref -d refs/heads/test/unrelated
         git update-ref -d refs/stash
         git tag task-only
+        if [[ $scenario == concurrent ]]; then echo operator >"$host/notes.txt"; fi
+        if [[ $scenario == collision ]]; then echo change >ignored.txt; git add ignored.txt; fi
+        if [[ $scenario == unfinished ]]; then echo unfinished >notes.txt; fi
         if [[ $scenario == interrupted ]]; then
             echo change > implementation.txt
             git add implementation.txt
@@ -135,13 +141,15 @@ reject() {
 
 export scenario
 for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
-    staged-attributes committed-attributes origin-created origin-moved folded nested gitlink staged-link redirected replaced interrupted; do
+    staged-attributes committed-attributes origin-created origin-moved folded divergent nested gitlink staged-link \
+    redirected replaced concurrent collision unfinished interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
     git config user.name Test
     git config user.email test@example.invalid
     if [[ $scenario != folded ]]; then git config core.hooksPath .githooks; fi
+    echo original >notes.txt
     git add .
     git commit --quiet -m 'test: prepare guard fixture'
     case "$scenario" in
@@ -163,6 +171,8 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         replaced) cp -R .git "$work/copied-git" ;;
     esac
     baseline="$(just --evaluate CODEX_BASELINE)"
+    echo ignored.txt >>.git/info/exclude
+    echo private >ignored.txt
     start="$(git rev-parse HEAD)"
     rm -f "$work/launched"
     if [[ $scenario == success ]]; then
@@ -172,7 +182,28 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         test ! -e "$work/launched"
         test "$(git show :pending)" = staged
         git restore --staged pending
+        reject implement fixture # Untracked work is not part of the task revision.
+        test ! -e "$work/launched"
         rm pending
+
+        echo operator >notes.txt
+        reject implement fixture
+        test ! -e "$work/launched"
+        : >"$work/steps"
+        reject accept fixture
+        test ! -s "$work/steps"
+        test "$(cat notes.txt)" = operator
+        git add notes.txt
+        git restore --source=HEAD --worktree notes.txt
+        reject implement fixture # Worktree matches HEAD but the index differs.
+        test ! -e "$work/launched"
+        test "$(git show :notes.txt)" = operator
+        git restore --staged notes.txt
+        rm notes.txt
+        reject implement fixture
+        test ! -e "$work/launched"
+        test ! -e "$baseline"
+        git restore notes.txt
         just implement fixture
     else
         reject implement fixture
@@ -185,6 +216,22 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             nested) grep -q "Nested Git" "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
+    fi
+    if [[ $scenario == folded || $scenario == committed-attributes || $scenario == divergent ]]; then
+        git clone -q --no-local --single-branch . "$work/trusted-$scenario"
+        (
+            cd "$work/trusted-$scenario"
+            reject recover "$baseline"
+            test "$(git rev-parse HEAD)" = "$start"
+            test -s "$baseline"
+        )
+    fi
+    test "$(cat ignored.txt)" = private
+    if [[ $scenario == concurrent || $scenario == collision || $scenario == unfinished ]]; then
+        test "$(git rev-parse HEAD)" = "$start"
+        reject recover
+        if [[ $scenario == concurrent ]]; then test "$(cat notes.txt)" = operator; fi
+        if [[ $scenario == unfinished ]]; then test "$(cat notes.txt)" = original; fi
     fi
     test -f "$work/launched" || {
         cat "$work/log" >&2
@@ -215,8 +262,27 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         if [[ $scenario == replaced ]]; then
             reject recover
             grep -q "Checkout identity changed" "$work/log"
+            reject recover "$baseline"
             test -s "$baseline"
         else
+            test "$(git rev-parse HEAD)" = "$start"
+            # A trusted clone must reproduce the recorded base and policy.
+            git clone -q --no-local --single-branch . "$work/trusted"
+            (
+                cd "$work/trusted"
+                git branch main HEAD
+                reject recover "$baseline"
+                grep -q "Review base or policy changed" "$work/log"
+                git branch -d main
+                echo changed >>docs/adr/0001-local-development.md
+                reject recover "$baseline"
+                grep -q "Review base or policy changed" "$work/log"
+                git restore docs/adr
+                just recover "$baseline"
+                test "$(git show HEAD:implementation.txt)" = change
+                test -s "$baseline"
+                test -d "$(dirname "$baseline")/$(sed -n '5p' "$baseline")/.git"
+            )
             test "$(git rev-parse HEAD)" = "$start"
             just recover
             test "$(git show HEAD:implementation.txt)" = change
@@ -239,7 +305,7 @@ git clone -q --depth 1 --no-single-branch "file://$PWD" "$work/shallow"
     test "$(wc -l <.git/shallow)" -gt 1
     scenario=interrupted reject implement fixture
     baseline="$(just --evaluate CODEX_BASELINE)"
-    store="$(dirname "$baseline")/$(sed -n '5p' "$baseline")"
+    store="$(dirname "$baseline")/$(sed -n '5p' "$baseline")/.git"
     test "$(wc -l <"$store/shallow")" -eq 1
     for boundary in .git/shallow "$store/shallow"; do
         mv "$boundary" "$work/saved"
@@ -361,6 +427,8 @@ mkdir -p tests/acceptance
 for script in tests/workflow.sh tests/acceptance/template.sh; do
     printf 'touch %q\n' "$work/host-run" >"$script"
 done
+git add tests
+git commit -qm 'test: prepare offline suite'
 check_steps() {
     local expected="$1" before="" step
     shift

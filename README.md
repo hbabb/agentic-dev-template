@@ -16,7 +16,7 @@ Only `just dev` and `just shell` need that CLI.
 
 Review the Dockerfile, project tool configuration, recipes and hooks first.
 Keep credentials, private keys, sensitive .env files and credential-bearing
-Git URLs out of the checkout, including ignored files. All roles can read it.
+Git URLs out of the checkout, including ignored files. Several roles can read it.
 Use a separate clean clone for work that has local secrets or nested clones.
 
 ```sh
@@ -87,10 +87,12 @@ to distinguish expected failures from authoring or infrastructure errors.
 Run `just verify`, `just test` and `just test-acceptance` on the host after
 `just init`. All delegate test execution to the offline, read-only acceptance service.
 Inside Codex, run project unit checks only. The host runs final verification
-after Codex exits. Review requires a clean checkout. Commit intended changes
-and set aside unrelated work. Ignored files in protected paths and Git index
-flags that hide changes (`assume-unchanged`, `skip-worktree`) block implementation
-and review. Inspect flagged files with `git ls-files -v` before clearing flags.
+after Codex exits. Start acceptance authoring, implementation and review with
+a clean checkout. Commit or stash all tracked edits, including unstaged changes.
+Include untracked work with `git stash push -u` or move it outside the checkout.
+Ignored files in protected paths and Git index
+flags that hide changes (`assume-unchanged`, `skip-worktree`) block authoring,
+implementation and review. Inspect flagged files with `git ls-files -v` before clearing flags.
 Fetch the intended base before implementation. The review commands resolve
 `main` or `origin/main` to a merge-base commit. For other branches, record
 the full commit ID before implementation and pass that ID to the review recipes.
@@ -130,33 +132,62 @@ logic feedback and supplies the engineering standards as context. Neither
 ### Recovery
 
 Before upgrading, finish any interrupted run with the previous template.
-Commit or unstage pending changes before `just implement`. Codex edits shared
-working files with a private copy of the task branch and its objects. The
-host imports validated commits by fast-forward and updates the index without
-overwriting working files. Integrate all work into the task branch before
-exit. Private stashes, tags and other branches are discarded on success.
+Codex works in a temporary, independent clone of the committed task branch.
+It cannot see local edits, ignored files, stashes or other branches during
+implementation. Commit all intended work on that branch before Codex exits.
+Recovery fast-forwards the clean operator checkout without overwriting
+ignored files. It removes the temporary clone on success, including ignored
+build artifacts, private stashes, tags and other branches.
 
-The host records the branch, starting commit, checkout
-and Git directory identities, both main refs and policy fingerprints outside
-the checkout. The marker follows a same-filesystem directory rename.
-Keep the same filesystem, host account and `XDG_STATE_HOME` until recovery
-completes. A copied or recloned workspace has a different identity. Do not fetch or switch branches during a run.
+The host saves the original identities, branch, commit, main refs, shallow
+boundaries and policy fingerprints outside the checkout. Keep the same host
+account, filesystem and `XDG_STATE_HOME`. Avoid concurrent edits, fetches or
+branch switches. Save the absolute marker path with
+`just --evaluate CODEX_BASELINE` before starting. A same-filesystem rename
+preserves it.
 
-If a run stops, wait for Codex to exit. Inspect the file named by
-`just --evaluate CODEX_BASELINE` (under `~/.local/state` by default), then
-inspect `git -c core.fsmonitor=false status --ignore-submodules=all` and
-the pending commits in the private Git directory named on line five of the
-marker, beside that file. The host branch may still point to the starting commit. Check for nested repositories before
-running plain Git commands, since Git can load a submodule’s own settings. Resolve any
-unexpected changes before running `just recover` and `just verify`. Recovery
-rechecks the original identities, refs and policies without resetting files
-or branches. If an automatic fetch moved a ref, first inspect and preserve
-its new tip under a separate branch. Restore the recorded ref with
-`git update-ref <full-ref> <saved-id> <current-id>` only after verifying both
-commits. Fetch again after recovery and review against the updated base.
-If the Git directory was replaced, retain the original checkout
-for inspection and recover from a trusted clone. Do not delete the marker
-to make checks pass.
+If interrupted, wait for Codex to exit. Inspect the host-owned marker and
+pending work. Use only a trusted marker from this run. If the original
+checkout is suspect, use the saved path from outside it.
+
+```bash
+marker="$(just --evaluate CODEX_BASELINE)"  # In the trusted original only
+branch="$(sed -n '1p' "$marker")"
+before="$(sed -n '2p' "$marker")"
+task="$(dirname "$marker")/$(sed -n '5p' "$marker")"
+cat "$marker"
+git -C "$task" --no-replace-objects log --oneline "$before..HEAD"
+git -C "$task" --no-replace-objects diff --no-ext-diff --no-textconv "$before" HEAD
+git -C "$task" -c core.fsmonitor=false status --ignore-submodules=all --short
+```
+
+Inspect unexpected changes and preserve unfinished work before continuing.
+Resolve pending edits in their respective checkouts. Run `just recover` in
+the original, then `just verify`. If a fetch moved a base, preserve its new tip
+on another branch before restoring the recorded ref with
+`git update-ref <full-ref> <saved-id> <current-id>`. Fetch again after recovery.
+
+#### If the original checkout or Git directory was replaced
+
+Keep the original checkout, marker and temporary clone until the transfer is
+verified. Never edit the marker or run commands from a suspect checkout.
+In a fresh trusted clone or verified backup containing the starting commit,
+check out the recorded branch at exactly `$before`. Reproduce the recorded
+local and remote main refs (including absent refs) and shallow boundaries.
+Stop if you cannot establish that baseline.
+
+```bash
+# In the clean trusted clone, using the original absolute marker path
+just hooks build
+just recover "$marker" && just verify
+git log --oneline "$before..HEAD"
+git diff --no-ext-diff --no-textconv "$before" HEAD
+```
+
+Both paths compare the saved base and policy snapshots, check the protected
+diff and each incoming commit message, and require fast-forward ancestry.
+Transfer leaves the original evidence intact. Compare the resulting tip and
+diff with the inspected task before retiring either copy.
 
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
@@ -223,8 +254,8 @@ development data. Typical starting points include the following.
 - The containers run as a non-root user with all capabilities dropped and
   privilege escalation disabled. Codex runs without an inner sandbox inside
   this container because nested namespace creation can fail under Docker.
-  Never copy that invocation onto the host. It can write working files and its private
-  Git metadata. The Codex mount protects .git/config, hooks, .gitattributes,
+  Never copy that invocation onto the host. It can write only its temporary clone and
+  provider state on mounted storage. The Codex mount protects .git/config, hooks, .gitattributes,
   justfile, mise.toml and tool configuration. Commit changes to these and
   acceptance tests before implementation. Check host-executable files before running
   them on the host. Containers use only the project mise.toml and global

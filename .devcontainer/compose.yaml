@@ -33,13 +33,17 @@ services:
   codex:
     <<: *agent
     volumes:
-      - ..:/workspace
+      # Only implement runs with write access, inside a disposable task clone.
+      - ..:/workspace:${CODEX_ACCESS:-ro}
+      - ../.git:/workspace/.git:${CODEX_ACCESS:-ro}
+      - ../.git/config:/workspace/.git/config:ro
+      - ../.git/info:/workspace/.git/info:ro
+      - ../.git/objects:/workspace/.git/objects:${CODEX_ACCESS:-ro}
+      - ../.git/objects/info:/workspace/.git/objects/info:ro
       # Anchor ancestors so a rename cannot detach a protected child mount.
-      # Only implement substitutes a private, writable Git store.
-      - ${CODEX_TASK_MOUNT:-../.git:/workspace/.git:ro}
-      - ../docs:/workspace/docs
-      - ../.github:/workspace/.github
-      - ../tests:/workspace/tests
+      - ../docs:/workspace/docs:${CODEX_ACCESS:-ro}
+      - ../.github:/workspace/.github:${CODEX_ACCESS:-ro}
+      - ../tests:/workspace/tests:${CODEX_ACCESS:-ro}
       # Protect Git settings and commands the host runs after implementation.
       - ../.githooks:/workspace/.githooks:ro
       - ../.gitattributes:/workspace/.gitattributes:ro
