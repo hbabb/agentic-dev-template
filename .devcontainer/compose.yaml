@@ -33,6 +33,11 @@ services:
     <<: *agent
     volumes:
       - ..:/workspace
+      # Anchor ancestors so a rename cannot detach a protected child mount.
+      - ../.git:/workspace/.git
+      - ../docs:/workspace/docs
+      - ../.github:/workspace/.github
+      - ../tests:/workspace/tests
       # Protect Git settings and commands the host runs after implementation.
       - ../.git/config:/workspace/.git/config:ro
       - ../.git/info:/workspace/.git/info:ro
@@ -54,6 +59,7 @@ services:
       - codex-state:/home/developer/.codex
 
   acceptance:
+    network_mode: none
     <<: *agent
     volumes:
       - ..:/workspace:ro

@@ -4,7 +4,7 @@ set positional-arguments
 project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$1")
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
-baseline := ".git/info/codex-baseline"
+export CODEX_BASELINE := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev" / project / "baseline"
 protected := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
 export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
@@ -73,7 +73,14 @@ _check-memory:
     @hidden="$(git ls-files --others -- ':(glob)**/CLAUDE*.md' ':(glob)**/.mcp.json' ':(glob)**/.claude/**' ':(exclude).worktrees/**')" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
 
 _ready:
-    @if [[ -e {{ baseline }} ]]; then echo "Inspect {{ baseline }} and the checkout, then run just recover"; exit 1; fi
+    @if [[ -e "$CODEX_BASELINE" ]]; then echo "Inspect $CODEX_BASELINE and the checkout, then run just recover"; exit 1; fi
+    @if [[ -e .git/info/codex-baseline ]]; then echo "Finish the pending run with the previous template before upgrading"; exit 1; fi
+
+# Record both committed policy and actual files, independent of Git index flags.
+_snapshot:
+    @git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
+    @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows | sha256sum
+    @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows | sha256sum
 
 _clean-protected:
     @changes="$(git -c core.fsmonitor=false status --porcelain --untracked-files=all -- {{ protected }})"; [[ -z "$changes" ]] || { echo "Uncommitted protected changes: $changes"; exit 1; }
@@ -92,40 +99,57 @@ implement task: _ready _check-memory _clean-protected
     [[ "$branch" != main ]] || { echo "Switch to a feature branch first"; exit 1; }
     .githooks/pre-commit
     [[ "$(git config --local core.hooksPath)" == .githooks ]] || { echo "Run just hooks first"; exit 1; }
-    main="$(git rev-parse --verify -q refs/heads/main || true)"
-    before="$(git rev-parse HEAD)"
     name="$(git config user.name)"
     email="$(git config user.email)"
-    # .git/info is read-only in Codex. Leave the marker on interruption or failure.
-    (set -C; printf '%s\n' "$branch" "$before" "$main" > {{ baseline }})
-    {{ run }} -T -e CODEX_IMPLEMENTING=1 -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
+    # Only the host can reach this state. Retain it on interruption or guard failure.
+    state="$(realpath -m "$(dirname "$CODEX_BASELINE")")"
+    [[ "$state/" != "$PWD/"* ]] || { echo "Keep XDG_STATE_HOME outside the checkout"; exit 1; }
+    mkdir -p -m 700 "$state"
+    before="$(git rev-parse HEAD)"
+    identity="$(stat -c '%d:%i' . .git)"
+    snapshot="$(just _snapshot)"
+    (umask 077; set -C; printf '%s\n' "$branch" "$before" "$identity" "$snapshot" > "$CODEX_BASELINE")
+    {{ run }} -T -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
         -e GIT_COMMITTER_NAME="$name" -e GIT_COMMITTER_EMAIL="$email" \
         codex codex -a never -s danger-full-access exec -- "$1" </dev/null
     just recover
 
 # After inspecting an interrupted run, validate it against the original refs.
-recover: _check-memory
+recover:
     #!/usr/bin/env bash
     set -euo pipefail
-    { read -r branch; read -r before; read -r main; } < {{ baseline }}
+    { read -r branch; read -r before; read -r root; read -r gitdir; saved="$(cat)"; } < "$CODEX_BASELINE"
+    [[ "$(stat -c '%d:%i' .)" == "$root" && "$(stat -c '%d:%i' .git)" == "$gitdir" ]] || { echo "Checkout identity changed"; exit 1; }
+    just _check-memory
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
-    [[ "$(git rev-parse --verify -q refs/heads/main || true)" == "$main" ]]
+    current="$(just _snapshot)"
+    [[ "$current" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
     git merge-base --is-ancestor "$before" HEAD
     git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg /dev/stdin <<<"$subject"; done
     git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- {{ protected }}
     git -c core.fsmonitor=false diff --cached --exit-code HEAD -- {{ protected }}
     just _clean-protected
-    rm {{ baseline }}
+    rm -- "$CODEX_BASELINE"
+
+_base ref:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "$1" in
+        main) ref=refs/heads/main ;;
+        origin/main) ref=refs/remotes/origin/main ;;
+        *) ref="$1" ;;
+    esac
+    commit="$(git rev-parse --verify --end-of-options "$ref^{commit}")"
+    git merge-base "$commit" HEAD
 
 review base="main": _ready _check-memory
-    @base="$(git merge-base -- "$1" HEAD)" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --strict-mcp-config --setting-sources project --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
+    @base="$(just _base "$1")" && git diff --no-ext-diff "$base" -- | {{ run }} -T claude-review claude --strict-mcp-config --setting-sources project --agent code-reviewer --permission-mode dontAsk -p 'Review this diff against AGENTS.md and the checked-out files. End with a line containing only APPROVED, CHANGES_REQUIRED or BLOCKED.' | awk '{print} NF {last=$0} END {exit last != "APPROVED"}'
 
 review-usage:
     {{ run }} -T coderabbit coderabbit usage
 
 rabbit base="main": _ready _check-memory
-    @git rev-parse --verify --end-of-options "$1^{commit}" >/dev/null
-    @{{ run }} -T coderabbit coderabbit review --agent --gate major --base="$1" --context justfile AGENTS.md docs/quality-gates.md </dev/null
+    @base="$(just _base "$1")" && {{ run }} -T coderabbit coderabbit review --agent --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md </dev/null
 
 format:
     just --unstable --fmt
@@ -148,8 +172,4 @@ test-acceptance:
     test -f tests/acceptance/template.sh
     for suite in tests/acceptance/*.sh; do bash "$suite"; done
 
-# The active Codex container can run checks while the host retains the baseline.
-_verify-ready:
-    @if [[ "${CODEX_IMPLEMENTING:-}" != 1 ]]; then just _ready; fi
-
-verify: _verify-ready format-check lint test test-acceptance
+verify: _ready format-check lint test test-acceptance
