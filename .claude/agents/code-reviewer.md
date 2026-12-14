@@ -38,7 +38,8 @@ Evaluate changes against:
 
 ## Review Method
 
-- Inspect actual source files and available change information.
+- Inspect source changes, existing tools and CI. Identify a specific gap
+  before recommending new checks. Avoid repeating tool diagnostics.
 - Group related reports and independently trace the underlying failure
   through every affected entry point and trust boundary.
 - Verify that remediation preserves the approved architecture and

@@ -13,7 +13,8 @@ Responsibilities:
 - Trace related findings to their cause and identify all affected paths.
 - Write unit tests covering the defect class, including earlier variants.
 - Handle errors and boundary conditions.
-- Run applicable formatting, linting, and testing commands.
+- Apply the application quality guidance in AGENTS.md. Run the project's
+  existing formatting, analysis, testing, security and build checks.
 - Resolve confirmed implementation defects.
 
 Respect assigned file ownership.

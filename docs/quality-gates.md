@@ -109,8 +109,10 @@ Greptile is optional. Evaluate its findings against the same merge criteria.
 
 ## Application-Specific Configuration
 
-Each application defines its own implementation of the
-required recipes using its approved toolchain.
+Map each recipe to the application's existing commands first. The application
+owns its tool configuration, coverage policy and thresholds. Document which
+checks need services or current vulnerability data and run those in an
+appropriate environment. Keep the template acceptance runner offline.
 
 The reusable template does not prescribe programming
 languages, application frameworks, or testing frameworks.

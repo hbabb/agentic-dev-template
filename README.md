@@ -233,7 +233,7 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
    in the [application recipes](docs/quality-gates.md). Include them in
    `just verify` and provision the same tools in CI. This template itself
    checks the [template tooling](#quality-tools), Git hooks and recovery. `just build`
-   checks role mounts, network isolation and UID synchronization before building the image. CI also smoke-tests the CLIs.
+   checks both Codex mount modes, network isolation and UID synchronization before building the image. CI also smoke-tests the CLIs.
 4. Keep application services in the application's own Compose project.
    Start them from the host with its existing commands or `docker compose up -d`.
    For access by service name, attach the relevant development services to
@@ -246,19 +246,35 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
 Run `just format` to format the Justfile and shell scripts. Inspect changes
 before committing. `just verify` checks formatting, runs ShellCheck on hooks
 and test scripts, Hadolint on the development image, and actionlint and
-offline zizmor on GitHub Actions. CI uses the same image and commands.
+offline zizmor on GitHub Actions. It checks that each template JSON
+configuration contains one object. CI uses the same image and commands.
 Pin tools in `mise.toml` and rebuild after version changes.
 
-Choose application checks in the adopting project. Keep fast formatting,
-linting and unit tests offline. Run service-dependent tests separately with
-development data. Typical starting points include the following.
+Inspect and reuse the application's existing tools and CI first. The project
+owns its configuration and thresholds. The following recommendations fill
+gaps without adding language tools to the shared image.
 
-| Stack | Formatting and analysis | Tests |
-| --- | --- | --- |
-| Go (Atlas-go) | gofmt, go vet, staticcheck | go test ./... |
-| Python | Ruff format and check | pytest via uv |
-| TypeScript | Prettier, ESLint, tsc --noEmit | Project test runner |
-| Rust | cargo fmt, cargo clippy | cargo test |
+### Go applications (including Atlas-go)
+
+With [golangci-lint v2](https://golangci-lint.run/docs/configuration/cli/),
+enable `gofumpt` under `formatters.enable` in the application configuration.
+Use `golangci-lint fmt` to apply formatting
+and `golangci-lint run ./...` to check formatting and analyze code in CI.
+Keep one formatter configuration. Compare enabled linters with the
+[engineering standards](AGENTS.md#application-quality) before adding checks.
+
+Use `go test -cover ./...` for tests and coverage, `go test -race ./...` on
+supported runners and `go build ./...` for build verification. Run
+`govulncheck ./...` with access to current vulnerability data. Adapt package
+paths and build targets to the application's modules.
+
+### Other application stacks
+
+| Stack | Formatting and analysis | Tests | Dependency security |
+| --- | --- | --- | --- |
+| Python | Ruff format and check | pytest via uv | pip-audit |
+| TypeScript | Prettier, ESLint, tsc --noEmit | Project test runner | Package manager audit |
+| Rust | cargo fmt, cargo clippy | cargo test | cargo audit |
 
 ## Boundaries and troubleshooting
 
