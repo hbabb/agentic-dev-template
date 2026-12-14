@@ -19,6 +19,24 @@ case "$scenario" in
     workflow)
         echo changed >> .github/workflows/verify.yml
         git commit --quiet -am 'ci: simulate workflow edit' ;;
+    hidden-adr|hidden-workflow)
+        if [[ $scenario == hidden-adr ]]; then
+            policy=docs/adr/0001-local-development.md
+        else
+            policy=.github/workflows/verify.yml
+        fi
+        git update-index --assume-unchanged "$policy"
+        echo changed >> "$policy"
+        test -z "$(git status --porcelain)" ;;
+    origin-created|origin-moved)
+        git commit --quiet --allow-empty -m 'test: advance branch'
+        git update-ref refs/remotes/origin/main HEAD ;;
+    replaced)
+        # Simulate an interrupted run that left a different Git directory
+        # with the same refs, branch and config but no in-checkout marker.
+        mv .git "$HOME/original-git"
+        mv "$HOME/copied-git" .git
+        exit 42 ;;
     success|interrupted)
         git commit --quiet --allow-empty -m 'test(workflow): simulate implementation'
         if [[ $scenario == interrupted ]]; then exit 42; fi ;;
@@ -34,7 +52,8 @@ reject() {
 }
 
 export scenario
-for scenario in success unstaged adr workflow interrupted; do
+for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
+    origin-created origin-moved replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
@@ -43,24 +62,34 @@ for scenario in success unstaged adr workflow interrupted; do
     git config core.hooksPath .githooks
     git add .
     git commit --quiet -m 'test: prepare guard fixture'
+    case "$scenario" in
+        origin-moved) git update-ref refs/remotes/origin/main HEAD ;;
+        replaced) cp -R .git "$work/copied-git" ;;
+    esac
+    baseline="$XDG_STATE_HOME/agentic-dev/$(just --evaluate project)/baseline"
     rm -f "$work/launched"
     if [[ $scenario == success ]]; then
         just implement fixture
     else
         reject implement fixture
-        test -s .git/info/codex-baseline
+        test -s "$baseline"
     fi
     test -f "$work/launched" || { cat "$work/log" >&2; exit 1; }
+    if [[ $scenario == interrupted || $scenario == replaced ]]; then
+        rm "$work/launched"
+        scenario=success reject implement fixture
+        reject verify
+        grep -q "just recover" "$work/log"
+        reject review HEAD
+        reject rabbit HEAD
+        test ! -e "$work/launched"
+        if [[ $scenario == replaced ]]; then
+            reject recover
+            test -s "$baseline"
+        else
+            just recover
+            scenario=success
+            just implement fixture
+        fi
+    fi
 done
-
-# The interrupted run advanced HEAD. A new run must not silently accept it.
-rm "$work/launched"
-reject implement fixture
-reject verify
-grep -q "just recover" "$work/log"
-reject review HEAD
-reject rabbit HEAD
-test ! -e "$work/launched"
-just recover
-scenario=success
-just implement fixture
