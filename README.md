@@ -35,9 +35,10 @@ just auth-status
 just review-usage
 ```
 
-On Linux only the CodeRabbit login container uses host networking so the
-browser can reach its localhost callback. It mounts only the existing
-CodeRabbit volume. Review containers keep their normal Compose network.
+CodeRabbit login uses Docker's default bridge and mounts only the CodeRabbit
+volume. Open the login URL in your browser. If sign-in does not finish
+automatically, paste the fallback token or callback URL only into the
+waiting login terminal. Treat both as secrets.
 
 External Docker volumes `agentic-codex`, `agentic-claude` and
 `agentic-coderabbit` survive rebuilds and are shared across trusted clones

@@ -80,7 +80,7 @@ login-claude: (check-volumes "claude")
     {{ run }} claude-test claude auth login
 
 login-coderabbit: (check-volumes "coderabbit")
-    docker run --rm -it --pull never --init --network host --cap-drop ALL --security-opt no-new-privileges \
+    docker run --rm -it --pull never --init --cap-drop ALL --security-opt no-new-privileges \
         --mount type=volume,source=agentic-coderabbit,target=/home/developer/.coderabbit \
         {{ project }}-dev:local coderabbit auth login --no-browser
 

@@ -19,6 +19,11 @@ if [[ $1 == run && "$*" == *"-dev:local id -u" ]]; then
     printf '%s\n' "${image_uid:-$DEV_UID}"
     exit 0
 fi
+if [[ $1 == run && "$*" == *"coderabbit auth login --no-browser" ]]; then
+    [[ "$*" != *"--network host"* && "$*" == *"source=agentic-coderabbit,"* ]] || exit 1
+    touch "$XDG_STATE_HOME/login"
+    exit 0
+fi
 if [[ $1 == run ]]; then
     [[ -z ${wrong_owner:-} || "$*" != *"src=agentic-$wrong_owner,"* ]]
     exit
@@ -175,6 +180,8 @@ rm "$work/launched"
 reject login-claude
 test ! -e "$work/launched"
 unset wrong_owner
+just login-coderabbit
+test -f "$work/login"
 
 # A migrated volume can already match the host while the image still uses its old UID.
 image_uid="$(( $(id -u) + 1 ))" reject login-claude
