@@ -190,7 +190,7 @@ recover:
     current="$(just _snapshot)"
     [[ "$current" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
     git merge-base --is-ancestor "$before" HEAD
-    git log --format=%s "$before..HEAD" | while IFS= read -r subject; do .githooks/commit-msg /dev/stdin <<<"$subject"; done
+    git log --no-show-signature --format=%B -z "$before..HEAD" | while IFS= read -r -d '' message; do .githooks/commit-msg /dev/stdin <<<"$message"; done
     git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- {{ protected }}
     git -c core.fsmonitor=false diff --cached --exit-code HEAD -- {{ protected }}
     just _clean-protected

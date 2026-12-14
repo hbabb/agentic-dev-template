@@ -79,6 +79,7 @@ case "$scenario" in
     origin-created|origin-moved)
         git commit --quiet --allow-empty -m 'test: advance branch'
         git update-ref refs/remotes/origin/main HEAD ;;
+    folded) git merge --quiet --ff-only test/imported ;;
     nested) git init -q child ;;
     gitlink|staged-link)
         git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),child"
@@ -91,7 +92,7 @@ case "$scenario" in
         mv "$XDG_STATE_HOME/copied-git" .git
         exit 42 ;;
     success|interrupted)
-        git commit --quiet --allow-empty -m 'test(workflow): simulate implementation'
+        git commit --quiet --allow-empty -m 'test(workflow): simulate implementation' -m 'A separate body.'
         if [[ $scenario == interrupted ]]; then exit 42; fi ;;
 esac
 STUB
@@ -106,16 +107,22 @@ reject() {
 
 export scenario
 for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
-    origin-created origin-moved nested gitlink staged-link redirected replaced interrupted; do
+    origin-created origin-moved folded nested gitlink staged-link redirected replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
     git config user.name Test
     git config user.email test@example.invalid
-    git config core.hooksPath .githooks
+    if [[ $scenario != folded ]]; then git config core.hooksPath .githooks; fi
     git add .
     git commit --quiet -m 'test: prepare guard fixture'
     case "$scenario" in
+        folded)
+            # Simulate importing historical commits created before hooks were installed.
+            git switch -qc test/imported
+            git commit --quiet --allow-empty -m $'feat:\nmissing first-line description'
+            git switch -q test/workflow-fixture
+            git config core.hooksPath .githooks ;;
         origin-moved) git update-ref refs/remotes/origin/main HEAD ;;
         replaced) cp -R .git "$work/copied-git" ;;
     esac
@@ -129,6 +136,7 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         case "$scenario" in
             assume-unchanged|skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
             hidden-*|origin-*|gitlink|staged-link) grep -q 'Review base or policy changed' "$work/log" ;;
+            folded) grep -q "Invalid commit message" "$work/log" ;;
             nested) grep -q "Nested Git" "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
