@@ -116,6 +116,7 @@ _snapshot:
     @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows | sha256sum
 
 _clean-protected:
+    @hidden="$(git -c core.fsmonitor=false ls-files -v -- {{ protected }} | sed -n '/^[a-zS] /p')"; [[ -z "$hidden" ]] || { echo "Hidden protected entries (assume-unchanged or skip-worktree): $hidden"; exit 1; }
     @changes="$(git -c core.fsmonitor=false status --porcelain --untracked-files=all -- {{ protected }})"; [[ -z "$changes" ]] || { echo "Uncommitted protected changes: $changes"; exit 1; }
 
 # Write only independent acceptance tests.

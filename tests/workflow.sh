@@ -31,6 +31,10 @@ fi
 touch "$XDG_STATE_HOME/launched"
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
+    assume-unchanged|skip-worktree)
+        git update-index "--$scenario" AGENTS.md
+        echo changed >> AGENTS.md
+        test -z "$(git status --porcelain)" ;;
     adr) echo changed >> docs/adr/0001-local-development.md; git add docs/adr ;;
     workflow)
         echo changed >> .github/workflows/verify.yml
@@ -69,7 +73,7 @@ reject() {
 }
 
 export scenario
-for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
+for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
     origin-created origin-moved redirected replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
@@ -91,6 +95,7 @@ for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
         reject implement fixture
         test -s "$baseline"
         case "$scenario" in
+            assume-unchanged|skip-worktree) grep -q 'Hidden protected entries' "$work/log" ;;
             hidden-*|origin-*) grep -q 'Review base or policy changed' "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
