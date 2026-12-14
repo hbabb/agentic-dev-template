@@ -163,7 +163,8 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
    `mise sync python --uv`. Acquire dependencies through Socket Firewall
    where supported, for example `sfw npm ci` or `sfw uv sync --locked`.
    Stop on a firewall block. The image bootstraps sfw through mise.
-3. The default suite runs every `tests/acceptance/*.sh` with Bash. If the application uses
+3. The suite runs `tests/acceptance/*.sh` with Bash and stops on failure.
+   Ignored scripts are rejected. New, unignored tests can run before commit. If the application uses
    another location, update both Compose mounts, Claude permissions and
    instructions, and the test recipe together. Put language-specific checks
    in the [application recipes](docs/quality-gates.md). Include them in
@@ -191,7 +192,7 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
   mounted reviewer instructions, review policy, quality contract, ADRs or
   GitHub workflows.
 - Claude can write only the acceptance directory in the checkout.
-  Claude has no shell tools. After it exits, `just accept` runs the suite
+  Both Claude roles disable automatic memory and have no shell tools. After it exits, `just accept` runs the suite
   in a fresh acceptance container with read-only source, no provider
   volumes and only loopback networking. Codex sees the acceptance directory read-only.
   Both reviewers have read-only checkout mounts. Claude denies

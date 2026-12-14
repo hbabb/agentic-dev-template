@@ -44,6 +44,7 @@ validate:
          [.volumes[] | select(workspace_bind) | .target]) == [] and
         (($paths | split(" ") | map("/workspace/" + .)) -
          [.volumes[] | select(workspace_bind and .read_only) | .target]) == []) and
+      all([.["claude-test"], .["claude-review"]][]; .environment.CLAUDE_CODE_DISABLE_AUTO_MEMORY == "1") and
       (.["claude-test"] | logins == ["agentic-claude"] and
         [.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] == ["/workspace/tests/acceptance"]) and
       (.["claude-review"] | readonly and logins == ["agentic-claude"]) and
@@ -246,6 +247,7 @@ test: _ready
 
 # Host entry points. Neither suite runs in the caller's shell.
 test-acceptance: _ready
+    @ignored="$(git -c core.fsmonitor=false ls-files --others --ignored --exclude-standard -- ':(glob)tests/acceptance/*.sh')"; [[ -z "$ignored" ]] || { echo "Ignored acceptance scripts: $ignored"; exit 1; }
     {{ run }} -T acceptance bash -ec 'test -f tests/acceptance/template.sh; for suite in tests/acceptance/*.sh; do bash "$suite"; done'
 
 verify: _ready

@@ -211,21 +211,24 @@ echo 'tests/acceptance/local.sh' >> .git/info/exclude
 touch tests/acceptance/local.sh
 reject _clean-protected
 review_blocked main
+reject test-acceptance
+grep -q 'Ignored acceptance' "$work/log"
 rm tests/acceptance/local.sh
 
 # An ignored tree can contain a nested Git checkout that git ls-files skips.
 mkdir -p .worktrees/task
 echo '.worktrees/' >> .git/info/exclude
-touch .worktrees/task/CLAUDE.md
-reject _check-memory
-git init -q .worktrees/task
 for file in CLAUDE.md .mcp.json .claude/settings.local.json; do
     mkdir -p ".worktrees/task/$(dirname "$file")"
     touch ".worktrees/task/$file"
     reject _check-memory
+    grep -q "Cannot verify reviewer instructions" "$work/log"
     rm ".worktrees/task/$file"
 done
 rmdir .worktrees/task/.claude
+git init -q .worktrees/task
+reject _check-memory
+grep -q "Nested Git checkout" "$work/log"
 mv .worktrees/task scratch
 touch scratch/CLAUDE.md
 reject _check-memory

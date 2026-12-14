@@ -14,6 +14,7 @@ x-claude: &claude
   <<: *agent
   environment:
     HOME: /claude-state
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"
     MISE_DATA_DIR: /home/developer/.local/share/mise
     MISE_GLOBAL_CONFIG_FILE: /home/developer/.config/mise/config.toml
 
