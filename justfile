@@ -33,26 +33,30 @@ validate:
     set -euo pipefail
     [[ -d docs/adr && -d .github/workflows && -f tests/workflow.sh ]]
     jq -e '.updateRemoteUserUID == true' .devcontainer/devcontainer.json >/dev/null
-    {{ compose }} --profile agents config --format json | jq -e --arg root "$(pwd -P)" --arg paths "{{ protected_mounts }} .git/config .git/info .git/objects/info" '
-      .volumes as $volumes | .services |
-      def logins: [.volumes[] | select(.type == "volume") | $volumes[.source].name | select(startswith("agentic-"))];
-      def workspace_bind: .type == "bind" and .source == ($root + (.target | ltrimstr("/workspace")));
-      def readonly: any(.volumes[]; .target == "/workspace" and workspace_bind) and
-        all(.volumes[]; .type != "bind" or .read_only);
-      all(.[]; .network_mode != "host" and all(.volumes[]?; (.source | endswith("/docker.sock") | not))) and
-      (.development | logins == []) and
-      (.acceptance | readonly and .network_mode == "none" and (.volumes | length) == 1) and
-      (.codex | readonly and logins == ["agentic-codex"] and
-        (["/workspace/.git", "/workspace/.git/objects", "/workspace/docs", "/workspace/.github", "/workspace/tests"] -
-         [.volumes[] | select(workspace_bind) | .target]) == [] and
-        (($paths | split(" ") | map("/workspace/" + .)) -
-         [.volumes[] | select(workspace_bind and .read_only) | .target]) == []) and
-      all([.["claude-test"], .["claude-review"]][]; .environment.CLAUDE_CODE_DISABLE_AUTO_MEMORY == "1") and
-      (.["claude-test"] | logins == ["agentic-claude"] and
-        [.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] == ["/workspace/tests/acceptance"]) and
-      (.["claude-review"] | readonly and logins == ["agentic-claude"]) and
-      (.coderabbit | readonly and logins == ["agentic-coderabbit"])
-    ' >/dev/null || { echo "Check role isolation in .devcontainer/compose.yaml" >&2; exit 1; }
+    for mode in ro rw; do
+        CODEX_ACCESS="$mode" {{ compose }} --profile agents config --format json | jq -e --arg mode "$mode" --arg root "$(pwd -P)" --arg paths "{{ protected_mounts }} .git/config .git/info .git/objects/info" '
+          .volumes as $volumes | .services |
+          def logins: [.volumes[] | select(.type == "volume") | $volumes[.source].name | select(startswith("agentic-"))];
+          def workspace_bind: .type == "bind" and .source == ($root + (.target | ltrimstr("/workspace")));
+          def readonly: any(.volumes[]; .target == "/workspace" and workspace_bind) and
+            all(.volumes[]; .type != "bind" or .read_only);
+          all(.[]; .network_mode != "host" and all(.volumes[]?; (.source | endswith("/docker.sock") | not))) and
+          (.development | logins == []) and
+          (.acceptance | readonly and .network_mode == "none" and (.volumes | length) == 1) and
+          (.codex | logins == ["agentic-codex"] and
+            (["/workspace", "/workspace/.git", "/workspace/.git/objects", "/workspace/docs", "/workspace/.github", "/workspace/tests"] as $task |
+              ($task - [.volumes[] | select(workspace_bind) | .target]) == [] and
+              ([.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] | sort) ==
+                (if $mode == "rw" then ($task | sort) else [] end)) and
+            (($paths | split(" ") | map("/workspace/" + .)) -
+             [.volumes[] | select(workspace_bind and .read_only) | .target]) == []) and
+          all([.["claude-test"], .["claude-review"]][]; .environment.CLAUDE_CODE_DISABLE_AUTO_MEMORY == "1") and
+          (.["claude-test"] | logins == ["agentic-claude"] and
+            [.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] == ["/workspace/tests/acceptance"]) and
+          (.["claude-review"] | readonly and logins == ["agentic-claude"]) and
+          (.coderabbit | readonly and logins == ["agentic-coderabbit"])
+        ' >/dev/null || { echo "Check role isolation in .devcontainer/compose.yaml (CODEX_ACCESS=$mode)" >&2; exit 1; }
+    done
 
 # Inspect metadata only. Docker initializes empty volumes on first use.
 check-volumes provider="all":
@@ -284,12 +288,14 @@ format-check:
     shfmt -i 4 -ci -d {{ shell_sources }}
 
 lint:
+    @for file in .devcontainer/devcontainer.json .claude/settings.json .greptile/*.json; do \
+        jq -se 'length == 1 and (.[0] | type == "object")' "$file" >/dev/null || { echo "Expected one JSON object in $file" >&2; exit 1; }; \
+    done
     for script in {{ shell_sources }}; do bash -n "$script"; done
     shellcheck -s bash {{ shell_sources }}
     hadolint .devcontainer/Dockerfile
     actionlint
     zizmor --offline .github/workflows
-    jq -e . .devcontainer/devcontainer.json .claude/settings.json .greptile/*.json >/dev/null
 
 test: _ready
     {{ run }} -T acceptance bash tests/workflow.sh

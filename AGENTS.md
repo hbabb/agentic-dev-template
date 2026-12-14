@@ -83,6 +83,18 @@ Apply the [review gates](docs/quality-gates.md#review-gates) to their findings.
 - Follow idiomatic language and framework conventions.
 - Do not introduce unrelated changes.
 
+## Application quality
+
+- Before selecting tools, inspect the application's build files, formatter
+  and linter settings, tests, security checks and CI. Reuse its commands and
+  conventions. Justify any new tool with a demonstrated gap.
+- Check complexity (cyclomatic and cognitive), duplication, unused and
+  unreachable code, error handling, resource cleanup, security and language
+  idioms. Use focused review and tests for gaps in automated coverage.
+- Keep configuration and thresholds in the application. Avoid overlapping
+  checks and arbitrary coverage quotas. Use the [tool recommendations](README.md#quality-tools)
+  where the project has no established approach.
+
 ## Testing
 
 - Follow test-driven development where practical.
