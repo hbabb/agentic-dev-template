@@ -73,7 +73,7 @@ git status --short
 # Inspect the new tests and confirm expected failures before committing them.
 git add tests/acceptance
 git commit -m 'test(export): cover the export contract'
-just implement 'Implement docs/export.md. Delegate independent work and run just verify.'
+just implement 'Implement docs/export.md. Delegate independent work and run applicable unit tests.'
 just verify
 just review main
 just rabbit main
@@ -81,7 +81,10 @@ just rabbit main
 
 `just accept` returns a nonzero status when the suite fails. Check the output
 to distinguish expected failures from authoring or infrastructure errors.
-Inspect untracked files too. Commit all intended changes before review.
+Run `just verify` and `just test-acceptance` from the host after `just init`.
+Both delegate test execution to the offline, read-only acceptance service.
+Inside Codex, run project unit checks only. The host runs final verification
+after Codex exits. Inspect untracked files too. Commit all intended changes before review.
 Fetch the intended base before implementation. Both local reviews resolve
 `main` or `origin/main` to a merge-base commit. Claude reads the tracked diff
 and checkout. CodeRabbit receives the commit ID and applies its major

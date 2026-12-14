@@ -9,10 +9,11 @@ developers, AI agents, and CI/CD.
 
 The template exercises Git hooks through `test-acceptance` and checks the
 implementation and recovery guards with a Docker stub through `test`. There
-are no application services to integration-test. `verify` runs the
-portable checks inside and outside containers. The host and CI additionally
-run `build` and `versions` because only they have access to Docker. The
-application contract below applies when adopting the template.
+are no application services to integration-test. On the host and in CI,
+build the tool image before running `verify`. CI checks tool versions first.
+`verify` runs the checks in the offline acceptance service with a read-only
+checkout and no provider volumes. This requires Docker on the host only.
+The application contract below applies when adopting the template.
 
 ## Required Recipes
 

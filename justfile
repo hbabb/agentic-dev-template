@@ -113,7 +113,7 @@ _clean-protected:
 # Write only independent acceptance tests.
 accept task: _ready _check-memory
     @{{ run }} -T claude-test claude --strict-mcp-config --setting-sources project --tools Read,Glob,Grep,Write,Edit --agent test-engineer --permission-mode dontAsk -p "Write tests under tests/acceptance only. $1" </dev/null
-    {{ run }} -T acceptance just test-acceptance
+    just test-acceptance
 
 # Docker supplies the sandbox. Keep the checkout free of secrets.
 implement task: _ready _check-memory _clean-protected
@@ -193,8 +193,10 @@ lint:
 test:
     bash tests/workflow.sh
 
-test-acceptance:
-    test -f tests/acceptance/template.sh
-    for suite in tests/acceptance/*.sh; do bash "$suite"; done
+# Host entry points. Neither suite runs in the caller's shell.
+test-acceptance: _ready
+    {{ run }} -T acceptance bash -ec 'test -f tests/acceptance/template.sh; for suite in tests/acceptance/*.sh; do bash "$suite"; done'
 
-verify: _ready format-check lint test test-acceptance
+verify: _ready
+    {{ run }} -T acceptance just format-check lint test
+    just test-acceptance
