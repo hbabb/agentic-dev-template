@@ -130,7 +130,13 @@ logic feedback and supplies the engineering standards as context. Neither
 ### Recovery
 
 Before upgrading, finish any interrupted run with the previous template.
-During implementation the host records the branch, starting commit, checkout
+Commit or unstage pending changes before `just implement`. Codex edits shared
+working files with a private copy of the task branch and its objects. The
+host imports validated commits by fast-forward and updates the index without
+overwriting working files. Integrate all work into the task branch before
+exit. Private stashes, tags and other branches are discarded on success.
+
+The host records the branch, starting commit, checkout
 and Git directory identities, both main refs and policy fingerprints outside
 the checkout. The marker follows a same-filesystem directory rename.
 Keep the same filesystem, host account and `XDG_STATE_HOME` until recovery
@@ -139,7 +145,8 @@ completes. A copied or recloned workspace has a different identity. Do not fetch
 If a run stops, wait for Codex to exit. Inspect the file named by
 `just --evaluate CODEX_BASELINE` (under `~/.local/state` by default), then
 inspect `git -c core.fsmonitor=false status --ignore-submodules=all` and
-the commits since the saved HEAD. Check for nested repositories before
+the pending commits in the private Git directory named on line five of the
+marker, beside that file. The host branch may still point to the starting commit. Check for nested repositories before
 running plain Git commands, since Git can load a submodule’s own settings. Resolve any
 unexpected changes before running `just recover` and `just verify`. Recovery
 rechecks the original identities, refs and policies without resetting files
@@ -216,8 +223,8 @@ development data. Typical starting points include the following.
 - The containers run as a non-root user with all capabilities dropped and
   privilege escalation disabled. Codex runs without an inner sandbox inside
   this container because nested namespace creation can fail under Docker.
-  Never copy that invocation onto the host. It can write the checkout and Git
-  metadata. The Codex mount protects .git/config, hooks, .gitattributes,
+  Never copy that invocation onto the host. It can write working files and its private
+  Git metadata. The Codex mount protects .git/config, hooks, .gitattributes,
   justfile, mise.toml and tool configuration. Commit changes to these and
   acceptance tests before implementation. Check host-executable files before running
   them on the host. Containers use only the project mise.toml and global

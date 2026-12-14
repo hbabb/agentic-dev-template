@@ -58,6 +58,12 @@ case "$*" in
         echo "$*" > "$XDG_STATE_HOME/rabbit"
         exit 0 ;;
 esac
+# Mirror the implementation container's Git mount in this Docker stub.
+if [[ -n ${CODEX_TASK_MOUNT:-} ]]; then
+    export GIT_DIR="${CODEX_TASK_MOUNT%:/workspace/.git:rw}" GIT_WORK_TREE="$PWD"
+    export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test
+    export GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
+fi
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
     assume-unchanged|skip-worktree)
@@ -85,14 +91,14 @@ case "$scenario" in
         echo changed >> "$policy"
         test -z "$(git status --porcelain)" ;;
     origin-created|origin-moved)
-        git commit --quiet --allow-empty -m 'test: advance branch'
-        git update-ref refs/remotes/origin/main HEAD ;;
-    folded) git merge --quiet --ff-only test/imported ;;
-    nested) git init -q child ;;
+        tip="$(git --git-dir=.git commit-tree HEAD^{tree} -p HEAD -m "test: simulate fetch")"
+        git --git-dir=.git update-ref refs/remotes/origin/main "$tip" ;;
+    folded) git fetch --quiet --no-tags "$PWD/.git" refs/heads/test/imported; git merge --quiet --ff-only FETCH_HEAD ;;
+    nested) env -u GIT_DIR -u GIT_WORK_TREE git init -q child ;;
     gitlink|staged-link)
         git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),child"
         if [[ $scenario == gitlink ]]; then git commit -qm 'test: add a gitlink'; fi ;;
-    redirected) printf '.\n' > .git/commondir ;;
+    redirected) printf '.\n' > "${GIT_DIR:-.git}/commondir" ;;
     replaced)
         # Simulate an interrupted run that left a different Git directory
         # with the same refs, branch and config but no in-checkout marker.
@@ -100,6 +106,9 @@ case "$scenario" in
         mv "$XDG_STATE_HOME/copied-git" .git
         exit 42 ;;
     success|interrupted)
+        git update-ref -d refs/heads/test/unrelated
+        git update-ref -d refs/stash
+        git tag task-only
         if [[ $scenario == interrupted ]]; then
             echo change > implementation.txt
             git add implementation.txt
@@ -143,6 +152,13 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             git switch -q test/workflow-fixture
             git config core.hooksPath .githooks
             ;;
+        success | interrupted)
+            git branch test/unrelated
+            echo "private work" >local.txt
+            git add local.txt
+            git stash push -q
+            stash="$(git rev-parse refs/stash)"
+            ;;
         origin-moved) git update-ref refs/remotes/origin/main HEAD ;;
         replaced) cp -R .git "$work/copied-git" ;;
     esac
@@ -150,6 +166,13 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
     start="$(git rev-parse HEAD)"
     rm -f "$work/launched"
     if [[ $scenario == success ]]; then
+        echo staged >pending
+        git add pending
+        reject implement fixture
+        test ! -e "$work/launched"
+        test "$(git show :pending)" = staged
+        git restore --staged pending
+        rm pending
         just implement fixture
     else
         reject implement fixture
@@ -167,6 +190,12 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         cat "$work/log" >&2
         exit 1
     }
+    if [[ $scenario == success || $scenario == interrupted ]]; then
+        test "$(git rev-parse refs/heads/test/unrelated)" = "$start"
+        test "$(git rev-parse refs/stash)" = "$stash"
+        test "$(git show "$stash:local.txt")" = "private work"
+        if git show-ref --verify --quiet refs/tags/task-only; then exit 1; fi
+    fi
     if [[ $scenario == interrupted || $scenario == replaced ]]; then
         rm "$work/launched"
         if [[ $scenario == interrupted ]]; then
@@ -188,7 +217,11 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             grep -q "Checkout identity changed" "$work/log"
             test -s "$baseline"
         else
+            test "$(git rev-parse HEAD)" = "$start"
             just recover
+            test "$(git show HEAD:implementation.txt)" = change
+            git diff --cached --quiet
+            test "$(git rev-parse refs/stash)" = "$stash"
             scenario=success
             just implement fixture
         fi

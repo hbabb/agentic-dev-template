@@ -5,6 +5,7 @@ project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
 export AGENTIC_STATE_ROOT := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev"
+export CODEX_TASK_MOUNT := ""
 export CODEX_BASELINE := AGENTIC_STATE_ROOT / `stat -c '%d-%i' .` / "baseline"
 shell_sources := ".githooks/* tests/*.sh tests/acceptance/*.sh"
 protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude .greptile mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows"
@@ -32,7 +33,7 @@ validate:
     set -euo pipefail
     [[ -d docs/adr && -d .github/workflows && -f tests/workflow.sh ]]
     jq -e '.updateRemoteUserUID == true' .devcontainer/devcontainer.json >/dev/null
-    {{ compose }} --profile agents config --format json | jq -e --arg root "$(pwd -P)" --arg paths "{{ protected_mounts }} .git/config .git/info .git/objects/info" '
+    {{ compose }} --profile agents config --format json | jq -e --arg root "$(pwd -P)" --arg paths "{{ protected_mounts }} .git" '
       .volumes as $volumes | .services |
       def logins: [.volumes[] | select(.type == "volume") | $volumes[.source].name | select(startswith("agentic-"))];
       def workspace_bind: .type == "bind" and .source == ($root + (.target | ltrimstr("/workspace")));
@@ -42,7 +43,7 @@ validate:
       (.development | logins == []) and
       (.acceptance | readonly and .network_mode == "none" and (.volumes | length) == 1) and
       (.codex | logins == ["agentic-codex"] and
-        (["/workspace/.git", "/workspace/.git/objects", "/workspace/docs", "/workspace/.github", "/workspace/tests"] -
+        (["/workspace/docs", "/workspace/.github", "/workspace/tests"] -
          [.volumes[] | select(workspace_bind) | .target]) == [] and
         (($paths | split(" ") | map("/workspace/" + .)) -
          [.volumes[] | select(workspace_bind and .read_only) | .target]) == []) and
@@ -128,8 +129,8 @@ auth-status:
     exit "$failed"
 
 _check-memory:
-    @[[ ! -e .git/commondir && ! -L .git/commondir ]] || { echo "Unexpected Git common directory"; exit 1; }
-    @[[ ! -L .git/shallow && ( ! -e .git/shallow || -f .git/shallow ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
+    @[[ ! -e "${GIT_DIR:-.git}/commondir" && ! -L "${GIT_DIR:-.git}/commondir" ]] || { echo "Unexpected Git common directory"; exit 1; }
+    @[[ ! -L "${GIT_DIR:-.git}/shallow" && ( ! -e "${GIT_DIR:-.git}/shallow" || -f "${GIT_DIR:-.git}/shallow" ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @# Git status can run a child Git process using a nested checkout's own settings.
     @nested="$(find . -path ./.git -prune -o -name .git -print -quit)"; [[ -z "$nested" ]] || { echo "Nested Git checkout: $nested"; exit 1; }
@@ -142,8 +143,8 @@ _ready:
 
 # Record both committed policy and actual files, independent of Git index flags.
 _snapshot:
-    @if [[ -f .git/shallow ]]; then sha256sum .git/shallow; fi
-    @git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
+    @if [[ -f "${GIT_DIR:-.git}/shallow" ]]; then sha256sum "${GIT_DIR:-.git}/shallow"; fi
+    @git --git-dir=.git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
     @git ls-tree -r HEAD | sed -n '/^160000 /p' | sha256sum
     @git ls-files --stage | sed -n '/^160000 /p' | sha256sum
     @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows | sha256sum
@@ -175,9 +176,21 @@ implement task: _ready _check-memory _clean-protected (check-volumes "codex")
     mkdir -p -m 700 "$state"
     before="$(git rev-parse HEAD)"
     identity="$(stat -c '%d:%i' . .git)"
+    git diff --cached --quiet || { echo "Commit or unstage pending changes first"; exit 1; }
+    # Share the working files, never the operator's writable refs, index or objects.
+    umask 077
+    task="$(mktemp -d "$state/task.XXXXXXXX")"
+    git clone -q --bare --no-local --single-branch --no-tags --branch "$branch" . "$task"
+    git --git-dir="$task" remote remove origin
+    git --git-dir="$task" config core.bare false
+    git --git-dir="$task" config core.hooksPath .githooks
+    git --git-dir="$task" read-tree "$before"
     snapshot="$(just _snapshot)"
-    (umask 077; set -C; printf '%s\n' "$branch" "$before" "$identity" "$snapshot" > "$CODEX_BASELINE")
-    {{ run }} -T -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
+    (set -C; printf '%s\n' "$branch" "$before" "$identity" "${task##*/}" "$snapshot" > "$CODEX_BASELINE")
+    CODEX_TASK_MOUNT="$task:/workspace/.git:rw" {{ run }} -T \
+        -v "$task/config:/workspace/.git/config:ro" -v "$task/info:/workspace/.git/info:ro" \
+        -v "$task/objects:/workspace/.git/objects" -v "$task/objects/info:/workspace/.git/objects/info:ro" \
+        -e GIT_AUTHOR_NAME="$name" -e GIT_AUTHOR_EMAIL="$email" \
         -e GIT_COMMITTER_NAME="$name" -e GIT_COMMITTER_EMAIL="$email" \
         codex codex -a never -s danger-full-access exec -- "$1" </dev/null
     just recover
@@ -186,18 +199,46 @@ implement task: _ready _check-memory _clean-protected (check-volumes "codex")
 recover:
     #!/usr/bin/env bash
     set -euo pipefail
-    { read -r branch; read -r before; read -r root; read -r gitdir; saved="$(cat)"; } < "$CODEX_BASELINE"
+    { read -r branch; read -r before; read -r root; read -r gitdir; read -r store; saved="$(cat)"; } < "$CODEX_BASELINE"
     [[ "$(stat -c '%d:%i' .)" == "$root" && "$(stat -c '%d:%i' .git)" == "$gitdir" ]] || { echo "Checkout identity changed"; exit 1; }
     just _check-memory
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
     current="$(just _snapshot)"
     [[ "$current" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
-    git merge-base --is-ancestor "$before" HEAD
-    git log --no-show-signature --format=%B -z "$before..HEAD" | while IFS= read -r -d '' message; do .githooks/commit-msg /dev/stdin <<<"$message"; done
-    git -c core.fsmonitor=false diff --exit-code "$before" HEAD -- {{ protected }}
-    git -c core.fsmonitor=false diff --cached --exit-code HEAD -- {{ protected }}
+    [[ "$store" =~ ^task\.[[:alnum:]]{8}$ ]] || { echo "Recover with the original template version"; exit 1; }
+    task="$(dirname "$CODEX_BASELINE")/$store"
+    [[ -d "$task" && ! -L "$task" ]] || { echo "Missing private Git store"; exit 1; }
+    (
+        export GIT_DIR="$task" GIT_WORK_TREE="$PWD"
+        just _check-memory
+        [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
+        [[ "$(just _snapshot)" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
+        git diff --cached --exit-code HEAD -- {{ protected }}
+        just _clean-protected
+        git diff --cached --quiet || { echo "Inspect staged task changes in $task"; exit 1; }
+    )
+    after="$(git --git-dir="$task" rev-parse --verify 'HEAD^{commit}')"
+    # Import objects only. Never fetch agent-created refs, tags or Git configuration.
+    if [[ "$after" != "$before" ]]; then
+        git --git-dir="$task" pack-objects --stdout --revs <<<"$before..$after" | git index-pack --stdin --strict >/dev/null
+    fi
+    git merge-base --is-ancestor "$before" "$after"
+    git log --no-show-signature --format=%B -z "$before..$after" | while IFS= read -r -d '' message; do .githooks/commit-msg /dev/stdin <<<"$message"; done
+    git -c core.fsmonitor=false diff --exit-code "$before" "$after" -- {{ protected }}
     just _clean-protected
+    # A retry may follow interruption between updating the branch and the index.
+    if [[ "$(git rev-parse HEAD)" == "$before" ]]; then
+        git diff --cached --quiet "$before"
+        git update-ref "refs/heads/$branch" "$after" "$before"
+    else
+        [[ "$(git rev-parse HEAD)" == "$after" ]] || { echo "Host branch moved"; exit 1; }
+    fi
+    if ! git diff --cached --quiet "$after"; then
+        git diff --cached --quiet "$before" || { echo "Host index changed"; exit 1; }
+        git read-tree "$after"
+    fi
     rm -- "$CODEX_BASELINE"
+    rm -rf -- "$task"
 
 _base ref:
     #!/usr/bin/env bash
