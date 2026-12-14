@@ -214,7 +214,13 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
             *-attributes) grep -Fq "src/.gitattributes" "$work/log" ;;
             folded) grep -q "Invalid commit message" "$work/log" ;;
             nested) grep -q "Nested Git" "$work/log" ;;
-            redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
+            redirected)
+                grep -q 'Unexpected Git common directory' "$work/log"
+                task="$(dirname "$baseline")/$(sed -n '5p' "$baseline")"
+                # Manual inspection must stop before reading redirected Git settings.
+                reject --justfile "$PWD/justfile" --working-directory "$task" _check-memory
+                grep -q 'Unexpected Git common directory' "$work/log"
+                ;;
         esac
     fi
     if [[ $scenario == folded || $scenario == committed-attributes || $scenario == divergent ]]; then

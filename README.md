@@ -148,17 +148,25 @@ preserves it.
 
 If interrupted, wait for Codex to exit. Inspect the host-owned marker and
 pending work. Use only a trusted marker from this run. If the original
-checkout is suspect, use the saved path from outside it.
+checkout is suspect, set `marker` to the saved absolute path in a trusted
+replacement clone instead. Run this block together from the trusted root.
+Stop if any check fails. Never load the task's recipes, hooks or nested repos.
 
 ```bash
-marker="$(just --evaluate CODEX_BASELINE)"  # In the trusted original only
-branch="$(sed -n '1p' "$marker")"
-before="$(sed -n '2p' "$marker")"
-task="$(dirname "$marker")/$(sed -n '5p' "$marker")"
-cat "$marker"
-git -C "$task" --no-replace-objects log --oneline "$before..HEAD"
-git -C "$task" --no-replace-objects diff --no-ext-diff --no-textconv "$before" HEAD
-git -C "$task" -c core.fsmonitor=false status --ignore-submodules=all --short
+marker="${marker:-$(just --evaluate CODEX_BASELINE)}"
+(
+  set -eu
+  cat "$marker"
+  before="$(sed -n '2p' "$marker")"
+  store="$(sed -n '5p' "$marker")"
+  [[ "$store" =~ ^task\.[[:alnum:]]{8}$ ]]
+  task="$(dirname "$marker")/$store"
+  [[ -d "$task/.git" && ! -L "$task" && ! -L "$task/.git" ]]
+  just --justfile "$PWD/justfile" --working-directory "$task" _check-memory
+  git -C "$task" --no-pager --no-replace-objects log --oneline "$before..HEAD"
+  git -C "$task" --no-pager --no-replace-objects diff --no-ext-diff --no-textconv "$before" HEAD
+  git -C "$task" -c core.fsmonitor=false status --ignore-submodules=all --short
+)
 ```
 
 Inspect unexpected changes and preserve unfinished work before continuing.
@@ -172,22 +180,25 @@ on another branch before restoring the recorded ref with
 Keep the original checkout, marker and temporary clone until the transfer is
 verified. Never edit the marker or run commands from a suspect checkout.
 In a fresh trusted clone or verified backup containing the starting commit,
-check out the recorded branch at exactly `$before`. Reproduce the recorded
+check out the branch on line one of the marker at the commit on line two. Reproduce the recorded
 local and remote main refs (including absent refs) and shallow boundaries.
 Stop if you cannot establish that baseline.
 
 ```bash
 # In the clean trusted clone, using the original absolute marker path
-just hooks build
-just recover "$marker" && just verify
-git log --oneline "$before..HEAD"
-git diff --no-ext-diff --no-textconv "$before" HEAD
+before="$(sed -n '2p' "$marker")"
+just hooks build && just recover "$marker" && just verify &&
+  git log --oneline "$before..HEAD" &&
+  git diff --no-ext-diff --no-textconv "$before" HEAD
 ```
 
 Both paths compare the saved base and policy snapshots, check the protected
 diff and each incoming commit message, and require fast-forward ancestry.
 Transfer leaves the original evidence intact. Compare the resulting tip and
-diff with the inspected task before retiring either copy.
+diff with the inspected task. After verification, use the trusted clone
+going forward and archive the original checkout with its entire state
+directory (marker and task clone). Never clear a marker to resume work
+in a checkout that failed identity checks.
 
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
