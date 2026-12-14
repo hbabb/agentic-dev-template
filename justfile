@@ -5,7 +5,8 @@ project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
 export CODEX_BASELINE := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev" / project / "baseline"
-protected := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows .gitmodules ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
+protected_mounts := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows"
+protected := protected_mounts + " .gitmodules ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
 auth_volumes := "agentic-codex agentic-claude agentic-coderabbit"
 export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
@@ -29,15 +30,20 @@ validate:
     set -euo pipefail
     [[ -d docs/adr && -d .github/workflows && -f tests/workflow.sh ]]
     jq -e '.updateRemoteUserUID == true' .devcontainer/devcontainer.json >/dev/null
-    {{ compose }} --profile agents config --format json | jq -e '
+    {{ compose }} --profile agents config --format json | jq -e --arg root "$(pwd -P)" --arg paths "{{ protected_mounts }} .git/config .git/info .git/objects/info" '
       .volumes as $volumes | .services |
       def logins: [.volumes[] | select(.type == "volume") | $volumes[.source].name | select(startswith("agentic-"))];
-      def readonly: any(.volumes[]; .target == "/workspace" and .type == "bind") and
+      def workspace_bind: .type == "bind" and .source == ($root + (.target | ltrimstr("/workspace")));
+      def readonly: any(.volumes[]; .target == "/workspace" and workspace_bind) and
         all(.volumes[]; .type != "bind" or .read_only);
       all(.[]; .network_mode != "host" and all(.volumes[]?; (.source | endswith("/docker.sock") | not))) and
       (.development | logins == []) and
       (.acceptance | readonly and .network_mode == "none" and (.volumes | length) == 1) and
-      (.codex | logins == ["agentic-codex"]) and
+      (.codex | logins == ["agentic-codex"] and
+        (["/workspace/.git", "/workspace/.git/objects", "/workspace/docs", "/workspace/.github", "/workspace/tests"] -
+         [.volumes[] | select(workspace_bind) | .target]) == [] and
+        (($paths | split(" ") | map("/workspace/" + .)) -
+         [.volumes[] | select(workspace_bind and .read_only) | .target]) == []) and
       (.["claude-test"] | logins == ["agentic-claude"] and
         [.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] == ["/workspace/tests/acceptance"]) and
       (.["claude-review"] | readonly and logins == ["agentic-claude"]) and
@@ -61,9 +67,9 @@ check-volumes provider="all":
     for volume in {{ auth_volumes }}; do
         [[ "$1" == all || "$volume" == "agentic-$1" ]] || continue
         grep -Fxq "$volume" <<<"$existing" || continue
-        if ! docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+        if ! docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
             --user "$DEV_UID:$DEV_GID" --mount "type=volume,src=$volume,dst=/state,readonly,volume-nocopy" \
-            debian:trixie-slim sh -ec '
+            {{ project }}-dev:local sh -ec '
                 exec 2>/dev/null
                 present=$(find /state -mindepth 1 -printf x -quit)
                 [ -n "$present" ] || exit 0

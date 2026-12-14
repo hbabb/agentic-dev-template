@@ -30,6 +30,7 @@ if [[ $1 == run && "$*" == *"coderabbit auth login --no-browser" ]]; then
     exit 0
 fi
 if [[ $1 == run ]]; then
+    [[ "$*" == *"--pull never --network none --read-only"* && "$*" == *"-dev:local sh -ec"* ]] || exit 1
     [[ -z ${wrong_owner:-} || "$*" != *"src=agentic-$wrong_owner,"* ]]
     exit
 fi
