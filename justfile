@@ -23,9 +23,26 @@ hooks:
     @test -d .git || { echo "Initialize from a standalone clone. Create worktrees inside Codex."; exit 1; }
     git config --local core.hooksPath .githooks
 
+# Check the effective mounts after Compose resolves aliases and overrides.
 validate:
-    test -d docs/adr && test -d .github/workflows && test -f tests/workflow.sh
-    {{ compose }} --profile agents config --quiet
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -d docs/adr && -d .github/workflows && -f tests/workflow.sh ]]
+    jq -e '.updateRemoteUserUID == true' .devcontainer/devcontainer.json >/dev/null
+    {{ compose }} --profile agents config --format json | jq -e '
+      .volumes as $volumes | .services |
+      def logins: [.volumes[] | select(.type == "volume") | $volumes[.source].name | select(startswith("agentic-"))];
+      def readonly: any(.volumes[]; .target == "/workspace" and .type == "bind") and
+        all(.volumes[]; .type != "bind" or .read_only);
+      all(.[]; .network_mode != "host" and all(.volumes[]?; (.source | endswith("/docker.sock") | not))) and
+      (.development | logins == []) and
+      (.acceptance | readonly and .network_mode == "none" and (.volumes | length) == 1) and
+      (.codex | logins == ["agentic-codex"]) and
+      (.["claude-test"] | logins == ["agentic-claude"] and
+        [.volumes[] | select(.type == "bind" and (.read_only | not)) | .target] == ["/workspace/tests/acceptance"]) and
+      (.["claude-review"] | readonly and logins == ["agentic-claude"]) and
+      (.coderabbit | readonly and logins == ["agentic-coderabbit"])
+    ' >/dev/null || { echo "Check role isolation in .devcontainer/compose.yaml" >&2; exit 1; }
 
 # Inspect metadata only. Docker initializes empty volumes on first use.
 check-volumes provider="all":

@@ -34,6 +34,7 @@ if [[ $1 == run ]]; then
     exit
 fi
 case " $* " in
+    *" login status "*|*" auth status "*) echo "$*" >> "$XDG_STATE_HOME/status"; exit 0 ;;
     *" acceptance just format-check lint "*) step=checks ;;
     *" acceptance bash tests/workflow.sh "*) step=workflow ;;
     *" acceptance bash "*tests/acceptance/*) step=suite ;;
@@ -220,23 +221,25 @@ review_blocked main
 git commit --quiet -m 'test: include approved reviewer settings'
 just _check-memory
 
-# A private Claude volume must block Claude alone, before launching the agent.
+# A private volume blocks its own provider, without blocking other logins.
 reject check-volumes unknown
-export wrong_owner=claude
-just check-volumes codex
-just check-volumes coderabbit
-reject check-volumes
-rm -f "$work/launched"
-reject login-claude
+for provider in codex claude coderabbit; do
+    export wrong_owner="$provider"
+    reject check-volumes
+    reject "login-$provider"
+    : > "$work/status"
+    reject auth-status
+    test "$(wc -l < "$work/status")" -eq 2
+    if grep -q "$provider" "$work/status"; then exit 1; fi
+    unset wrong_owner
+    # Recheck image identity even after migrating the provider files.
+    image_uid="$(( $(id -u) + 1 ))" reject "login-$provider"
+    grep -q 'just build' "$work/log"
+done
 test ! -e "$work/launched"
-unset wrong_owner
+test ! -e "$work/login"
 just login-coderabbit
 test -f "$work/login"
-
-# A migrated volume can already match the host while the image still uses its old UID.
-image_uid="$(( $(id -u) + 1 ))" reject login-claude
-grep -q 'just build' "$work/log"
-test ! -e "$work/launched"
 
 # Exercise each public test entry point and every failure in its call order.
 mkdir -p tests/acceptance

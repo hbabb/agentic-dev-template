@@ -163,7 +163,7 @@ worktrees before continuing. Changes outside the mounted workspace are ephemeral
    in the [application recipes](docs/quality-gates.md). Include them in
    `just verify` and provision the same tools in CI. This template itself
    checks formatting, JSON, Git hooks and implementation recovery. `just build`
-   validates Compose and builds the image. CI also smoke-tests the CLIs.
+   checks role mounts, network isolation and UID synchronization before building the image. CI also smoke-tests the CLIs.
 4. Keep application services in the application's own Compose project.
    Start them from the host with its existing commands or `docker compose up -d`.
    For access by service name, attach the relevant development services to
@@ -192,7 +192,8 @@ worktrees before continuing. Changes outside the mounted workspace are ephemeral
   unlisted tool operations without prompting. A denied operation or missing
   test output needs investigation even when a CLI exits successfully.
 - For stale tooling or a missing image, run `just stop`, `just init` and
-  `just versions`. Run `just validate` for Compose errors. Use `just dev` to pass the host UID and GID on Linux. Use a normal clone
+  `just versions`. Run `just validate` for Compose errors. Direct Dev Container launch synchronizes the shell UID on Linux. Rebuild
+  the agent image with `just build` after a UID change. Use a normal clone
   with a .git directory since linked host worktrees reference outside paths.
 - For authentication failures check the active Docker context,
   `just check-volumes` and `just auth-status`. Reauthenticate only the affected provider.
