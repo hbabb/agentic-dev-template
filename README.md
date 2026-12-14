@@ -51,14 +51,15 @@ is required. GitHub Actions runs separately when enabled on GitHub.
 Each agent command checks only its own login volume before mounting it.
 Building the image and opening the development shell require no login checks.
 Use `just check-volumes` to inspect all providers or `just check-volumes claude`
-to check one. These read-only, offline checks skip missing or empty volumes
-and compare ownership with your host UID.
+to check one. These read-only, offline checks confirm that the image runs as
+your host UID and check ownership of each nonempty volume.
 
 If a check fails, verify `docker context show` and `id -u`. Use the original
 owner's account and Docker context to keep using that login. For an authorized
 UID migration, stop all users of the affected volume, take a protected backup
 and have the owner migrate only entries belonging to the old UID, preserving
-private modes and symlinks. Recheck the affected provider before using its login.
+private modes and symlinks. Run `just build` as the new owner, then recheck
+the affected provider before using its login.
 Rebuilding and signing in again cannot repair existing file ownership.
 
 ## Daily workflow

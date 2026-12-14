@@ -15,6 +15,10 @@ if [[ $1 == volume && $2 == ls ]]; then
     printf '%s\n' agentic-codex agentic-claude agentic-coderabbit
     exit 0
 fi
+if [[ $1 == run && "$*" == *"-dev:local id -u" ]]; then
+    printf '%s\n' "${image_uid:-$DEV_UID}"
+    exit 0
+fi
 if [[ $1 == run ]]; then
     [[ -z ${wrong_owner:-} || "$*" != *"src=agentic-$wrong_owner,"* ]]
     exit
@@ -171,6 +175,11 @@ rm "$work/launched"
 reject login-claude
 test ! -e "$work/launched"
 unset wrong_owner
+
+# A migrated volume can already match the host while the image still uses its old UID.
+image_uid="$(( $(id -u) + 1 ))" reject login-claude
+grep -q 'just build' "$work/log"
+test ! -e "$work/launched"
 
 # Neither public recipe may execute an uncommitted suite on the host.
 mkdir -p tests/acceptance .devcontainer .claude

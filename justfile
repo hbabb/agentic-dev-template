@@ -35,6 +35,11 @@ check-volumes provider="all":
         all|codex|claude|coderabbit) ;;
         *) echo "Unknown provider" >&2; exit 1 ;;
     esac
+    if ! image_uid="$(docker run --rm --pull never --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges {{ project }}-dev:local id -u)" || [[ "$image_uid" != "$DEV_UID" ]]; then
+        echo "Cannot confirm the development image uses UID $DEV_UID. Run just build before using logins." >&2
+        exit 1
+    fi
     existing="$(docker volume ls -q)"
     for volume in {{ auth_volumes }}; do
         [[ "$1" == all || "$volume" == "agentic-$1" ]] || continue
