@@ -169,14 +169,14 @@ _base ref:
     #!/usr/bin/env bash
     set -euo pipefail
     case "$1" in
-        main) ref=refs/heads/main ;;
-        origin/main) ref=refs/remotes/origin/main ;;
+        main) ref="$(git show-ref --verify --hash refs/heads/main)" ;;
+        origin/main) ref="$(git show-ref --verify --hash refs/remotes/origin/main)" ;;
         *)
             [[ "$1" =~ ^[0-9a-f]{40}$ || "$1" =~ ^[0-9a-f]{64}$ ]] || { echo "Use main, origin/main or a full commit ID" >&2; exit 1; }
             ref="$1" ;;
     esac
     commit="$(git rev-parse --verify --end-of-options "$ref^{commit}")"
-    [[ "$ref" == refs/* || "$commit" == "$ref" ]] || { echo "Expected a commit ID" >&2; exit 1; }
+    [[ "$commit" == "$ref" ]] || { echo "Expected a commit ID" >&2; exit 1; }
     git merge-base "$commit" HEAD
 
 review base="main": _ready _check-memory (check-volumes "claude")

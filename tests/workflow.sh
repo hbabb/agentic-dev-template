@@ -123,6 +123,11 @@ done
 
 # A release branch or revision expression can move while Codex owns the ref store.
 base="$(git rev-parse HEAD~1)"
+# A tag matching the qualified ref name must never stand in for a missing ref.
+git update-ref refs/tags/refs/heads/main HEAD
+git update-ref refs/tags/refs/remotes/origin/main HEAD
+reject _base main
+reject _base origin/main
 git branch main "$base"
 git update-ref refs/remotes/origin/main "$base"
 git branch release HEAD
