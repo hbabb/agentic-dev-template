@@ -84,9 +84,12 @@ to distinguish expected failures from authoring or infrastructure errors.
 Inspect untracked files too. Commit all intended changes before review.
 Fetch the intended base before implementation. Both local reviews resolve
 `main` or `origin/main` to a merge-base commit. Claude reads the tracked diff
-and checkout. CodeRabbit receives that commit ID and uses
-its major severity gate and included usage only. A missing review, quota
-error or incomplete result blocks completion. Follow the
+and checkout. CodeRabbit receives the commit ID and applies its major
+severity gate. Check `just review-usage` first. To prevent paid overages,
+set [review continuation](https://docs.coderabbit.ai/changelog) to Off or
+On demand in CodeRabbit and never approve credit use. The CLI recipe does
+not request credits, but Automatic continuation can bill overages.
+A missing review, quota error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
 Pass confirmed findings to `just implement '…'`, then verify and review again.
 With the CodeRabbit GitHub app installed, automatic review covers non-draft
