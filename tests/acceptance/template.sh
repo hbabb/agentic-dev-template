@@ -227,5 +227,20 @@ git -C "$repo" config revert.reference true
 expect reject 'reference revert with core.commentChar=; and unchanged message' \
     revert --edit HEAD
 
+# A revert of a historical revert generates a different subject.
+prepare feat/valid-name
+echo content > "$repo/file"
+git -C "$repo" add file
+fixture_commit 'Revert "feat: remove file"'
+enable_hooks
+expect reject 'reapply with generated message' revert --no-edit HEAD
+
+for prefix in 'core.commentChar=#' 'core.commentChar=auto' 'core.commentChar=;' 'core.commentString=//'; do
+    prepare_revert
+    git -C "$repo" config "${prefix%%=*}" "${prefix#*=}"
+    git -C "$repo" config revert.reference true
+    expect reject "reference revert --no-edit with $prefix" revert --no-edit HEAD
+done
+
 printf '%d cases, %d failed\n' "$total" "$failed"
 ((failed == 0))
