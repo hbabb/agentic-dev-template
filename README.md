@@ -138,7 +138,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
   GitHub workflows.
 - Claude can write only the acceptance directory in the checkout.
   Claude has no shell tools. After it exits, `just accept` runs the suite
-  in a fresh development container with read-only source and no provider
+  in a fresh acceptance container with read-only source and no provider
   volumes. Codex sees the acceptance directory read-only.
   Both reviewers have read-only checkout mounts. Claude denies
   unlisted tool operations without prompting. A denied operation or missing

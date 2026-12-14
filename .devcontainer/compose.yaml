@@ -52,6 +52,11 @@ services:
       - ../tests/acceptance:/workspace/tests/acceptance:ro
       - codex-state:/home/developer/.codex
 
+  acceptance:
+    <<: *agent
+    volumes:
+      - ..:/workspace:ro
+
   claude-test:
     <<: *claude
     volumes:
