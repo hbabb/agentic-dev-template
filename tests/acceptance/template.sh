@@ -219,5 +219,13 @@ prepare_revert
 git -C "$repo" revert --no-commit HEAD
 expect accept 'revert with conventional message' commit -m 'revert: remove file'
 
+# A custom comment character must not let a generated reference-style revert
+# message through.
+prepare_revert
+git -C "$repo" config core.commentChar ';'
+git -C "$repo" config revert.reference true
+expect reject 'reference revert with core.commentChar=; and unchanged message' \
+    revert --edit HEAD
+
 printf '%d cases, %d failed\n' "$total" "$failed"
 ((failed == 0))
