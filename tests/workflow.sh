@@ -139,6 +139,20 @@ reject() {
     fi
 }
 
+# A later valid file must not mask an invalid configuration.
+(
+    cd "$work"
+    mkdir .devcontainer .claude .greptile
+    echo '{}' >.devcontainer/devcontainer.json
+    echo '{}' >.greptile/config.json
+    echo '{}' >.greptile/files.json
+    for invalid in '' 'false' '[]' '{} {}'; do
+        echo "$invalid" >.claude/settings.json
+        scenario=json reject --justfile "$root/justfile" --working-directory "$work" lint
+        grep -q 'Expected one JSON object in .claude/settings.json' "$work/log"
+    done
+)
+
 export scenario
 for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
     staged-attributes committed-attributes origin-created origin-moved folded divergent nested gitlink staged-link \
