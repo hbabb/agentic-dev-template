@@ -7,7 +7,7 @@ the container when it exits. No agent daemon or Docker socket is needed.
 
 ## Install
 
-Use a trusted, standalone Git clone on Linux with Docker Engine and Compose v2
+Use a trusted, standalone, non-sparse Git clone on Linux with Docker Engine and Compose v2
 or newer, Bash, Git, jq, Just 1.59.0 and the Dev Containers CLI. Configure a Git
 author in the clone. If you already use mise and Socket Firewall, you can run
 `mise exec just@1.59.0 -- just init` or install the Dev Containers CLI with
@@ -87,11 +87,14 @@ to distinguish expected failures from authoring or infrastructure errors.
 Run `just verify` and `just test-acceptance` from the host after `just init`.
 Both delegate test execution to the offline, read-only acceptance service.
 Inside Codex, run project unit checks only. The host runs final verification
-after Codex exits. Inspect untracked files too. Commit all intended changes before review.
+after Codex exits. Review requires a clean checkout. Commit intended changes
+and set aside unrelated work. Ignored files in protected paths and Git index
+flags that hide changes (`assume-unchanged`, `skip-worktree`) block implementation
+and review. Inspect flagged files with `git ls-files -v` before clearing flags.
 Fetch the intended base before implementation. Both local reviews resolve
 `main` or `origin/main` to a merge-base commit. For other branches, record
 the full commit ID before implementation and pass that ID to both recipes.
-Short hashes, revision expressions and other mutable refs are rejected. Claude reads the tracked diff
+Short hashes, revision expressions and other mutable refs are rejected. Claude reads the committed diff
 and checkout. CodeRabbit receives the commit ID and applies its major
 severity gate. Check `just review-usage` first. To prevent paid overages,
 set [review continuation](https://docs.coderabbit.ai/changelog) to Off or

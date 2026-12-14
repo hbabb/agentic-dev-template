@@ -38,6 +38,15 @@ if [[ " $* " == *" run "*" acceptance "* ]]; then
     exit "${suite_status:-0}"
 fi
 touch "$XDG_STATE_HOME/launched"
+case "$*" in
+    *"claude-review claude "*)
+        cat > "$XDG_STATE_HOME/diff"
+        echo APPROVED
+        exit 0 ;;
+    *"coderabbit review "*)
+        echo "$*" > "$XDG_STATE_HOME/rabbit"
+        exit 0 ;;
+esac
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
     assume-unchanged|skip-worktree)
@@ -104,7 +113,7 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         reject implement fixture
         test -s "$baseline"
         case "$scenario" in
-            assume-unchanged|skip-worktree) grep -q 'Hidden protected entries' "$work/log" ;;
+            assume-unchanged|skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
             hidden-*|origin-*) grep -q 'Review base or policy changed' "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
@@ -147,6 +156,38 @@ for ref in release refs/heads/release HEAD HEAD~1; do
     reject _base "$ref"
 done
 
+# Both reviewers must see the committed change, even with lookalike refs.
+review_blocked() {
+    rm -f "$work/launched"
+    reject review "$1"
+    reject rabbit "$1"
+    test ! -e "$work/launched"
+}
+review_blocked release
+echo implementation > app.txt
+git add app.txt
+git commit --quiet -m 'feat: implement the change'
+just review main > /dev/null
+grep -q '^+implementation' "$work/diff"
+just rabbit origin/main
+grep -Fq -- "--base-commit=$base" "$work/rabbit"
+grep -Fq -- '--committed' "$work/rabbit"
+rm app.txt
+review_blocked main
+git restore app.txt
+git update-index --assume-unchanged app.txt
+review_blocked main
+git update-index --no-assume-unchanged app.txt
+touch extra.txt
+review_blocked main
+rm extra.txt
+mkdir -p tests/acceptance
+echo 'tests/acceptance/local.sh' >> .git/info/exclude
+touch tests/acceptance/local.sh
+reject _clean-protected
+review_blocked main
+rm tests/acceptance/local.sh
+
 # An ignored tree can contain a nested Git checkout that git ls-files skips.
 mkdir -p .worktrees/task
 echo '.worktrees/' >> .git/info/exclude
@@ -167,6 +208,7 @@ rm scratch/CLAUDE.md
 mkdir -p component/.claude
 touch .mcp.json component/CLAUDE.md component/.claude/settings.json
 git add .mcp.json component
+review_blocked main
 git commit --quiet -m 'test: include approved reviewer settings'
 just _check-memory
 
@@ -176,7 +218,7 @@ export wrong_owner=claude
 just check-volumes codex
 just check-volumes coderabbit
 reject check-volumes
-rm "$work/launched"
+rm -f "$work/launched"
 reject login-claude
 test ! -e "$work/launched"
 unset wrong_owner
