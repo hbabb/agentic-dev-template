@@ -4,7 +4,7 @@
     "service": "development",
     "workspaceFolder": "/workspace",
     "remoteUser": "developer",
-    "updateRemoteUserUID": false,
+    "updateRemoteUserUID": true,
     "overrideCommand": false,
     "shutdownAction": "stopCompose"
 }
