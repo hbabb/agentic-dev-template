@@ -47,6 +47,8 @@ services:
       - ../CLAUDE.md:/workspace/CLAUDE.md:ro
       - ../.coderabbit.yaml:/workspace/.coderabbit.yaml:ro
       - ../docs/quality-gates.md:/workspace/docs/quality-gates.md:ro
+      - ../docs/adr:/workspace/docs/adr:ro
+      - ../.github/workflows:/workspace/.github/workflows:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro
       - codex-state:/home/developer/.codex
 

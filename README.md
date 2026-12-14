@@ -79,6 +79,14 @@ The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
 `git commit -m 'revert: describe the change'` for reverts.
 
+If implementation stops or a guard fails, the host keeps the starting branch,
+HEAD and main revision in `.git/info/codex-baseline`. Wait for Codex to exit.
+Inspect that file, `git status`, the working diff and commits since the saved
+HEAD. Resolve any unintended changes, then run `just recover` and `just verify`.
+Recovery rechecks the original refs, commits and protected paths. It never
+resets files or branches. Until it succeeds the host blocks further runs,
+verification and reviews.
+
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
 sequence so they see a stable checkout. Codex may create isolated Git worktrees
@@ -126,7 +134,8 @@ it exits. Changes outside the mounted workspace are ephemeral.
   acceptance tests before implementation. Check host-executable files before running
   them on the host. Containers use only the project mise.toml and global
   tools. Keep CLAUDE.local.md outside this checkout. Codex cannot edit the
-  mounted reviewer instructions, review policy or quality contract.
+  mounted reviewer instructions, review policy, quality contract, ADRs or
+  GitHub workflows.
 - Claude can write only the acceptance directory in the checkout. Codex sees
   it read-only. Both reviewers have read-only checkout mounts. Claude denies
   unlisted tool operations without prompting. A denied operation or missing
