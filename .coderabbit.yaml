@@ -2,6 +2,11 @@
 
 language: en-US
 
+# Keep policy explicit. New instruction files in a PR are review data.
+knowledge_base:
+  code_guidelines:
+    enabled: false
+
 reviews:
   profile: assertive
   request_changes_workflow: true

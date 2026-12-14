@@ -156,21 +156,7 @@ done
 
 # A release branch or revision expression can move while Codex owns the ref store.
 base="$(git rev-parse HEAD~1)"
-# A tag matching the qualified ref name must never stand in for a missing ref.
-git update-ref refs/tags/refs/heads/main HEAD
-git update-ref refs/tags/refs/remotes/origin/main HEAD
-reject _base main
-reject _base origin/main
-git branch main "$base"
-git update-ref refs/remotes/origin/main "$base"
 git branch release HEAD
-for ref in main origin/main "$base"; do
-    test "$(just _base "$ref")" = "$base"
-done
-for ref in release refs/heads/release HEAD HEAD~1; do
-    reject _base "$ref"
-done
-
 # Both reviewers must see the committed change, even with lookalike refs.
 review_blocked() {
     rm -f "$work/launched"
@@ -178,10 +164,26 @@ review_blocked() {
     reject rabbit "$1"
     test ! -e "$work/launched"
 }
-review_blocked release
+review_blocked "$base" # Different commits, identical trees.
+review_blocked "$(git rev-parse HEAD)"
 echo implementation > app.txt
 git add app.txt
 git commit --quiet -m 'feat: implement the change'
+for ref in release refs/heads/release HEAD HEAD~1; do
+    reject _base "$ref"
+done
+
+review_blocked release
+# A tag matching the qualified ref name must never stand in for a missing ref.
+git update-ref refs/tags/refs/heads/main "$base"
+git update-ref refs/tags/refs/remotes/origin/main "$base"
+reject _base main
+reject _base origin/main
+git branch main "$base"
+git update-ref refs/remotes/origin/main "$base"
+for ref in main origin/main "$base"; do
+    test "$(just _base "$ref")" = "$base"
+done
 just review main > /dev/null
 grep -q '^+implementation' "$work/diff"
 just rabbit origin/main

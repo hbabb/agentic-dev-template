@@ -94,8 +94,9 @@ and review. Inspect flagged files with `git ls-files -v` before clearing flags.
 Fetch the intended base before implementation. Both local reviews resolve
 `main` or `origin/main` to a merge-base commit. For other branches, record
 the full commit ID before implementation and pass that ID to both recipes.
-Short hashes, revision expressions and other mutable refs are rejected. Claude reads the committed diff
-and checkout. CodeRabbit receives the commit ID and applies its major
+Both reviewers reject short hashes, other mutable refs, revision expressions
+and empty comparisons. Claude reads the committed diff and checkout.
+CodeRabbit receives the commit ID and applies its major
 severity gate. Check `just review-usage` first. To prevent paid overages,
 set [review continuation](https://docs.coderabbit.ai/changelog) to Off or
 On demand in CodeRabbit and never approve credit use. The CLI recipe does
@@ -104,7 +105,9 @@ A missing review, quota error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
 Pass confirmed findings to `just implement '…'`, then verify and review again.
 With the CodeRabbit GitHub app installed, automatic review covers non-draft
-pull requests and subsequent pushes. The local CLI checks your checkout.
+pull requests and subsequent pushes. The template disables automatic guideline
+discovery so a PR cannot add review policy through a new instruction file.
+The local CLI receives `AGENTS.md` and the quality contract explicitly.
 Run the local reviews on the final revision before requesting a push.
 An incomplete local review must be reported and retried before delivery.
 The maintainer must inspect the revision and authorize any push or merge.

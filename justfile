@@ -208,7 +208,11 @@ _base ref:
     esac
     commit="$(git rev-parse --verify --end-of-options "$ref^{commit}")"
     [[ "$commit" == "$ref" ]] || { echo "Expected a commit ID" >&2; exit 1; }
-    git merge-base "$commit" HEAD
+    base="$(git merge-base "$commit" HEAD)"
+    before="$(git rev-parse --verify "$base^{tree}")"
+    after="$(git rev-parse --verify 'HEAD^{tree}')"
+    [[ "$before" != "$after" ]] || { echo "No committed changes to review" >&2; exit 1; }
+    echo "$base"
 
 # Review one committed revision. A working-tree diff can cancel committed changes.
 _review-ready: _ready _check-memory _clean-protected
