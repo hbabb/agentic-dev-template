@@ -109,7 +109,11 @@ If a run stops, wait for Codex to exit. Inspect the file named by
 check `git status`, the diff and commits since the saved HEAD. Resolve any
 unexpected changes before running `just recover` and `just verify`. Recovery
 rechecks the original identities, refs and policies without resetting files
-or branches. If the Git directory was replaced, retain the original checkout
+or branches. If an automatic fetch moved a ref, first inspect and preserve
+its new tip under a separate branch. Restore the recorded ref with
+`git update-ref <full-ref> <saved-id> <current-id>` only after verifying both
+commits. Fetch again after recovery and review against the updated base.
+If the Git directory was replaced, retain the original checkout
 for inspection and recover from a trusted clone. Do not delete the marker
 to make checks pass.
 

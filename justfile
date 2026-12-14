@@ -91,6 +91,8 @@ auth-status:
     exit "$failed"
 
 _check-memory:
+    @[[ ! -e .git/commondir && ! -L .git/commondir ]] || { echo "Unexpected Git common directory"; exit 1; }
+    @[[ ! -L .git/shallow && ( ! -e .git/shallow || -f .git/shallow ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @hidden="$(git ls-files --others -- ':(glob)**/CLAUDE*.md' ':(glob)**/.mcp.json' ':(glob)**/.claude/**' ':(exclude).worktrees/**')" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
 
@@ -100,6 +102,7 @@ _ready:
 
 # Record both committed policy and actual files, independent of Git index flags.
 _snapshot:
+    @if [[ -f .git/shallow ]]; then sha256sum .git/shallow; fi
     @git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
     @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows | sha256sum
     @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows | sha256sum
@@ -125,7 +128,7 @@ implement task: _ready _check-memory _clean-protected
     email="$(git config user.email)"
     # Only the host can reach this state. Retain it on interruption or guard failure.
     state="$(realpath -m "$(dirname "$CODEX_BASELINE")")"
-    [[ "$state/" != "$PWD/"* ]] || { echo "Keep XDG_STATE_HOME outside the checkout"; exit 1; }
+    [[ "$state/" != "$(pwd -P)/"* ]] || { echo "Keep XDG_STATE_HOME outside the checkout"; exit 1; }
     mkdir -p -m 700 "$state"
     before="$(git rev-parse HEAD)"
     identity="$(stat -c '%d:%i' . .git)"

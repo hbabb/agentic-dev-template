@@ -30,6 +30,7 @@ case "$scenario" in
     origin-created|origin-moved)
         git commit --quiet --allow-empty -m 'test: advance branch'
         git update-ref refs/remotes/origin/main HEAD ;;
+    redirected) printf '.\n' > .git/commondir ;;
     replaced)
         # Simulate an interrupted run that left a different Git directory
         # with the same refs, branch and config but no in-checkout marker.
@@ -52,7 +53,7 @@ reject() {
 
 export scenario
 for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
-    origin-created origin-moved replaced interrupted; do
+    origin-created origin-moved redirected replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
@@ -72,6 +73,10 @@ for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
     else
         reject implement fixture
         test -s "$baseline"
+        case "$scenario" in
+            hidden-*|origin-*) grep -q 'Review base or policy changed' "$work/log" ;;
+            redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
+        esac
     fi
     test -f "$work/launched" || { cat "$work/log" >&2; exit 1; }
     if [[ $scenario == interrupted || $scenario == replaced ]]; then
@@ -84,6 +89,7 @@ for scenario in success unstaged adr workflow hidden-adr hidden-workflow \
         test ! -e "$work/launched"
         if [[ $scenario == replaced ]]; then
             reject recover
+            grep -q "Checkout identity changed" "$work/log"
             test -s "$baseline"
         else
             just recover

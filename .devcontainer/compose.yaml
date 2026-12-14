@@ -35,6 +35,8 @@ services:
       - ..:/workspace
       # Anchor ancestors so a rename cannot detach a protected child mount.
       - ../.git:/workspace/.git
+      - ../.git/objects:/workspace/.git/objects
+      - ../.git/objects/info:/workspace/.git/objects/info:ro
       - ../docs:/workspace/docs
       - ../.github:/workspace/.github
       - ../tests:/workspace/tests
