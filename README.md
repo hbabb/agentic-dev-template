@@ -48,16 +48,17 @@ is required. GitHub Actions runs separately when enabled on GitHub.
 
 ### Upgrading an existing login
 
-Before changing images, run `just check-volumes`. Both `just build` (including
-`just init`) and `just dev` run this check. It inspects ownership in read-only,
-offline containers and skips missing or empty volumes. The new image runs
-as your host UID, which may differ from the previous owner.
+Each agent command checks only its own login volume before mounting it.
+Building the image and opening the development shell require no login checks.
+Use `just check-volumes` to inspect all providers or `just check-volumes claude`
+to check one. These read-only, offline checks skip missing or empty volumes
+and compare ownership with your host UID.
 
 If a check fails, verify `docker context show` and `id -u`. Use the original
 owner's account and Docker context to keep using that login. For an authorized
 UID migration, stop all users of the affected volume, take a protected backup
 and have the owner migrate only entries belonging to the old UID, preserving
-private modes and symlinks. Run `just check-volumes` again before `just init`.
+private modes and symlinks. Recheck the affected provider before using its login.
 Rebuilding and signing in again cannot repair existing file ownership.
 
 ## Daily workflow
