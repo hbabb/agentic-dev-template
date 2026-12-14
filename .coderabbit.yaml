@@ -10,8 +10,7 @@ knowledge_base:
 reviews:
   profile: chill
   auto_approvals:
-    enabled: true
-    min_blocking_severity: major
+    enabled: false
   review_status: true
 
   auto_review:

@@ -88,6 +88,8 @@ must be finished before reporting success.
 
 ### CodeRabbit
 
+Keep automatic incremental reviews enabled and automatic approvals disabled.
+GitHub repository permissions and branch rules govern who can merge.
 Keep the local major-severity gate and never authorize paid review credits.
 
 A successful review requires:
