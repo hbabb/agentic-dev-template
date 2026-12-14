@@ -102,8 +102,8 @@ _check-memory:
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @# Git does not descend into nested repositories, even with --others.
     @if [[ -L .worktrees ]]; then echo "Use a real .worktrees directory"; exit 1; fi
-    @if [[ -d .worktrees ]]; then hidden="$(find .worktrees \( -name 'CLAUDE*.md' -o -name .claude -o -name .mcp.json \) -print -quit)"; [[ -z "$hidden" ]] || { echo "Unexpected worktree instructions: $hidden"; exit 1; }; fi
-    @hidden="$(git ls-files --others -- ':(glob)**/CLAUDE*.md' ':(glob)**/.mcp.json' ':(glob)**/.claude/**')" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
+    @hidden="$(find . -path ./.git -prune -o \( -name 'CLAUDE*.md' -o -name .claude -o -name .mcp.json \) ! -path ./CLAUDE.md ! -path ./.claude -print -quit)"; [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }
+    @hidden="$(git ls-files --others -- CLAUDE.md .claude)" && { [[ -z "$hidden" ]] || { echo "Unexpected reviewer instructions: $hidden"; exit 1; }; }
 
 _ready:
     @if [[ -e "$CODEX_BASELINE" ]]; then echo "Inspect $CODEX_BASELINE and the checkout, then run just recover"; exit 1; fi
@@ -176,7 +176,7 @@ _base ref:
             ref="$1" ;;
     esac
     commit="$(git rev-parse --verify --end-of-options "$ref^{commit}")"
-    [[ "$ref" == refs/* || "$commit" == "$ref" ]] || exit 1
+    [[ "$ref" == refs/* || "$commit" == "$ref" ]] || { echo "Expected a commit ID" >&2; exit 1; }
     git merge-base "$commit" HEAD
 
 review base="main": _ready _check-memory (check-volumes "claude")

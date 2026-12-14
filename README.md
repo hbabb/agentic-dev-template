@@ -132,8 +132,8 @@ Container. `just stop` removes that development environment. Run roles in
 sequence so they see a stable checkout. Codex may create isolated Git worktrees
 inside its own container for parallel work and must integrate results before
 it exits. Create worktrees outside the checkout, for example under `/tmp`.
-Reviewer instructions inside `.worktrees/` block recovery and review,
-including in ignored nested repositories. Inspect and relocate any such
+Unexpected reviewer instructions block recovery and review throughout the
+checkout, including ignored worktrees and nested repositories. Inspect and relocate any such
 worktrees before continuing. Changes outside the mounted workspace are ephemeral.
 
 ## Integrate into an application

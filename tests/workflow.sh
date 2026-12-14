@@ -11,7 +11,14 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 cat > "$work/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == volume && $2 == ls ]]; then exit 0; fi
+if [[ $1 == volume && $2 == ls ]]; then
+    printf '%s\n' agentic-codex agentic-claude agentic-coderabbit
+    exit 0
+fi
+if [[ $1 == run ]]; then
+    [[ -z ${wrong_owner:-} || "$*" != *"src=agentic-$wrong_owner,"* ]]
+    exit
+fi
 if [[ " $* " == *" run "*" acceptance "* ]]; then
     [[ "$*" == *tests/acceptance/* ]] || exit 0
     touch "$XDG_STATE_HOME/acceptance"
@@ -130,7 +137,22 @@ for file in CLAUDE.md .mcp.json .claude/settings.local.json; do
     rm ".worktrees/task/$file"
 done
 rmdir .worktrees/task/.claude
+mv .worktrees/task scratch
+touch scratch/CLAUDE.md
+reject _check-memory
+rm scratch/CLAUDE.md
 just _check-memory
+
+# A private Claude volume must block Claude alone, before launching the agent.
+reject check-volumes unknown
+export wrong_owner=claude
+just check-volumes codex
+just check-volumes coderabbit
+reject check-volumes
+rm "$work/launched"
+reject login-claude
+test ! -e "$work/launched"
+unset wrong_owner
 
 # Neither public recipe may execute an uncommitted suite on the host.
 mkdir -p tests/acceptance .devcontainer .claude
