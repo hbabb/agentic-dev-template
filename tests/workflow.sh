@@ -78,6 +78,10 @@ case "$scenario" in
     origin-created|origin-moved)
         git commit --quiet --allow-empty -m 'test: advance branch'
         git update-ref refs/remotes/origin/main HEAD ;;
+    nested) git init -q child ;;
+    gitlink|staged-link)
+        git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),child"
+        if [[ $scenario == gitlink ]]; then git commit -qm 'test: add a gitlink'; fi ;;
     redirected) printf '.\n' > .git/commondir ;;
     replaced)
         # Simulate an interrupted run that left a different Git directory
@@ -101,7 +105,7 @@ reject() {
 
 export scenario
 for scenario in success unstaged assume-unchanged skip-worktree adr workflow hidden-adr hidden-workflow \
-    origin-created origin-moved redirected replaced interrupted; do
+    origin-created origin-moved nested gitlink staged-link redirected replaced interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
     cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
@@ -123,7 +127,8 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
         test -s "$baseline"
         case "$scenario" in
             assume-unchanged|skip-worktree) grep -q 'Hidden index entries' "$work/log" ;;
-            hidden-*|origin-*) grep -q 'Review base or policy changed' "$work/log" ;;
+            hidden-*|origin-*|gitlink|staged-link) grep -q 'Review base or policy changed' "$work/log" ;;
+            nested) grep -q "Nested Git" "$work/log" ;;
             redirected) grep -q 'Unexpected Git common directory' "$work/log" ;;
         esac
     fi
@@ -214,6 +219,11 @@ mv .worktrees/task scratch
 touch scratch/CLAUDE.md
 reject _check-memory
 rm scratch/CLAUDE.md
+reject _check-memory
+mv scratch/.git "$work/nested-repo"
+echo 'gitdir: ../.git' > scratch/.git
+reject _check-memory
+rm scratch/.git
 mkdir -p component/.claude
 touch .mcp.json component/CLAUDE.md component/.claude/settings.json
 git add .mcp.json component

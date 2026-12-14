@@ -72,7 +72,7 @@ and acceptance criteria. Replace the example paths with your project's.
 git switch -c feat/export-report
 just accept 'Cover the export contract in docs/export.md, including empty input.'
 git diff
-git status --short
+git -c core.fsmonitor=false status --ignore-submodules=all --short
 # Inspect the new tests and confirm expected failures before committing them.
 git add tests/acceptance
 git commit -m 'test(export): cover the export contract'
@@ -121,7 +121,9 @@ recovery completes. Do not fetch or switch branches during a run.
 
 If a run stops, wait for Codex to exit. Inspect the file named by
 `just --evaluate CODEX_BASELINE` (under `~/.local/state` by default), then
-check `git status`, the diff and commits since the saved HEAD. Resolve any
+inspect `git -c core.fsmonitor=false status --ignore-submodules=all` and
+the commits since the saved HEAD. Check for nested repositories before
+running plain Git commands, since Git can load a submodule’s own settings. Resolve any
 unexpected changes before running `just recover` and `just verify`. Recovery
 rechecks the original identities, refs and policies without resetting files
 or branches. If an automatic fetch moved a ref, first inspect and preserve
@@ -137,9 +139,10 @@ Container. `just stop` removes that development environment. Run roles in
 sequence so they see a stable checkout. Codex may create isolated Git worktrees
 inside its own container for parallel work and must integrate results before
 it exits. Create worktrees outside the checkout, for example under `/tmp`.
-Untracked reviewer instructions block recovery and review throughout the
-checkout, including ignored worktrees and nested repositories. Inspect and relocate any such
-worktrees before continuing. Changes outside the mounted workspace are ephemeral.
+Keep nested repositories and initialized submodules outside the agent
+checkout. Recovery rejects changes to gitlinks and submodule configuration.
+Untracked reviewer instructions also block recovery and review, including
+inside ignored directories. Changes outside the mounted workspace are ephemeral.
 
 ## Integrate into an application
 

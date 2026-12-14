@@ -5,7 +5,7 @@ project := "dev-" + replace_regex(sha256(justfile_directory()), "^(.{12}).*", "$
 compose := "docker compose -p " + project + " -f .devcontainer/compose.yaml"
 run := compose + " run --rm --no-deps"
 export CODEX_BASELINE := env("XDG_STATE_HOME", home_directory() / ".local/state") / "agentic-dev" / project / "baseline"
-protected := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
+protected := "tests/acceptance tests/workflow.sh justfile .githooks .gitattributes .devcontainer .codex .claude mise.toml AGENTS.md CLAUDE.md .coderabbit.yaml docs/quality-gates.md docs/adr .github/workflows .gitmodules ':(glob)**/CLAUDE*.md' ':(glob)**/.claude/**' ':(glob)**/.mcp.json'"
 auth_volumes := "agentic-codex agentic-claude agentic-coderabbit"
 export GIT_NO_REPLACE_OBJECTS := "1"
 export DEV_UID := `id -u`
@@ -122,7 +122,8 @@ _check-memory:
     @[[ ! -e .git/commondir && ! -L .git/commondir ]] || { echo "Unexpected Git common directory"; exit 1; }
     @[[ ! -L .git/shallow && ( ! -e .git/shallow || -f .git/shallow ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
-    @# Git does not descend into nested repositories, even with --others.
+    @# Git status can run a child Git process using a nested checkout's own settings.
+    @nested="$(find . -path ./.git -prune -o -name .git -print -quit)"; [[ -z "$nested" ]] || { echo "Nested Git checkout: $nested"; exit 1; }
     @if [[ -L .worktrees ]]; then echo "Use a real .worktrees directory"; exit 1; fi
     @find . -path ./.git -prune -o ! -type d \( -name 'CLAUDE*.md' -o -name .mcp.json -o -name .claude -o -path '*/.claude/*' \) -exec git --literal-pathspecs ls-files --error-unmatch -- {} + >/dev/null || { echo "Cannot verify reviewer instructions against tracked files"; exit 1; }
 
@@ -134,6 +135,8 @@ _ready:
 _snapshot:
     @if [[ -f .git/shallow ]]; then sha256sum .git/shallow; fi
     @git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
+    @git ls-tree -r HEAD | sed -n '/^160000 /p' | sha256sum
+    @git ls-files --stage | sed -n '/^160000 /p' | sha256sum
     @git -c core.commitGraph=false ls-tree -rz HEAD -- docs/adr .github/workflows | sha256sum
     @tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - docs/adr .github/workflows | sha256sum
 
