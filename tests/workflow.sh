@@ -228,7 +228,29 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
     fi
 done
 
-# A release branch or revision expression can move while Codex owns the ref store.
+# A shallow host may have boundaries unrelated to the task branch.
+git branch test/other HEAD~1
+git clone -q --depth 1 --no-single-branch "file://$PWD" "$work/shallow"
+(
+    cd "$work/shallow"
+    git config user.name Test
+    git config user.email test@example.invalid
+    git config core.hooksPath .githooks
+    test "$(wc -l <.git/shallow)" -gt 1
+    scenario=interrupted reject implement fixture
+    baseline="$(just --evaluate CODEX_BASELINE)"
+    store="$(dirname "$baseline")/$(sed -n '5p' "$baseline")"
+    test "$(wc -l <"$store/shallow")" -eq 1
+    for boundary in .git/shallow "$store/shallow"; do
+        mv "$boundary" "$work/saved"
+        reject recover
+        mv "$work/saved" "$boundary"
+    done
+    just recover
+    test ! -e "$baseline"
+)
+
+# Reviews require a canonical base or an immutable commit ID.
 base="$(git rev-parse HEAD~1)"
 git branch release HEAD
 # Both reviewers must see the committed change, even with lookalike refs.

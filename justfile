@@ -129,8 +129,8 @@ auth-status:
     exit "$failed"
 
 _check-memory:
-    @[[ ! -e "${GIT_DIR:-.git}/commondir" && ! -L "${GIT_DIR:-.git}/commondir" ]] || { echo "Unexpected Git common directory"; exit 1; }
     @[[ ! -L "${GIT_DIR:-.git}/shallow" && ( ! -e "${GIT_DIR:-.git}/shallow" || -f "${GIT_DIR:-.git}/shallow" ) ]] || { echo "Unexpected Git shallow file"; exit 1; }
+    @[[ ! -e "${GIT_DIR:-.git}/commondir" && ! -L "${GIT_DIR:-.git}/commondir" ]] || { echo "Unexpected Git common directory"; exit 1; }
     @refs="$(git for-each-ref --format='%(refname)' refs/replace)" && { [[ -z "$refs" ]] || { echo "Use a clone without Git replacement refs"; exit 1; }; }
     @# Git status can run a child Git process using a nested checkout's own settings.
     @nested="$(find . -path ./.git -prune -o -name .git -print -quit)"; [[ -z "$nested" ]] || { echo "Nested Git checkout: $nested"; exit 1; }
@@ -142,8 +142,11 @@ _ready:
     @if [[ -e .git/info/codex-baseline || -e "$AGENTIC_STATE_ROOT/{{ project }}/baseline" ]]; then echo "Finish the pending run with the previous template before upgrading"; exit 1; fi
 
 # Record both committed policy and actual files, independent of Git index flags.
-_snapshot:
-    @if [[ -f "${GIT_DIR:-.git}/shallow" ]]; then sha256sum "${GIT_DIR:-.git}/shallow"; fi
+_snapshot task:
+    @for file in .git/shallow "$1/shallow"; do \
+        [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || { echo "Unexpected Git shallow file"; exit 1; }; \
+        if [[ -f "$file" ]]; then sha256sum <"$file"; else echo full; fi; \
+    done
     @git --git-dir=.git for-each-ref --format='%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main
     @git ls-tree -r HEAD | sed -n '/^160000 /p' | sha256sum
     @git ls-files --stage | sed -n '/^160000 /p' | sha256sum
@@ -185,7 +188,7 @@ implement task: _ready _check-memory _clean-protected (check-volumes "codex")
     git --git-dir="$task" config core.bare false
     git --git-dir="$task" config core.hooksPath .githooks
     git --git-dir="$task" read-tree "$before"
-    snapshot="$(just _snapshot)"
+    snapshot="$(just _snapshot "$task")"
     (set -C; printf '%s\n' "$branch" "$before" "$identity" "${task##*/}" "$snapshot" > "$CODEX_BASELINE")
     CODEX_TASK_MOUNT="$task:/workspace/.git:rw" {{ run }} -T \
         -v "$task/config:/workspace/.git/config:ro" -v "$task/info:/workspace/.git/info:ro" \
@@ -203,16 +206,16 @@ recover:
     [[ "$(stat -c '%d:%i' .)" == "$root" && "$(stat -c '%d:%i' .git)" == "$gitdir" ]] || { echo "Checkout identity changed"; exit 1; }
     just _check-memory
     [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
-    current="$(just _snapshot)"
-    [[ "$current" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
     [[ "$store" =~ ^task\.[[:alnum:]]{8}$ ]] || { echo "Recover with the original template version"; exit 1; }
     task="$(dirname "$CODEX_BASELINE")/$store"
     [[ -d "$task" && ! -L "$task" ]] || { echo "Missing private Git store"; exit 1; }
+    current="$(just _snapshot "$task")"
+    [[ "$current" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
     (
         export GIT_DIR="$task" GIT_WORK_TREE="$PWD"
         just _check-memory
         [[ "$(git symbolic-ref --short HEAD)" == "$branch" ]]
-        [[ "$(just _snapshot)" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
+        [[ "$(just _snapshot "$task")" == "$saved" ]] || { echo "Review base or policy changed"; exit 1; }
         git diff --cached --exit-code HEAD -- {{ protected }}
         just _clean-protected
         git diff --cached --quiet || { echo "Inspect staged task changes in $task"; exit 1; }
