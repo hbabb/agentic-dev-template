@@ -136,8 +136,11 @@ it exits. Changes outside the mounted workspace are ephemeral.
   tools. Keep CLAUDE.local.md outside this checkout. Codex cannot edit the
   mounted reviewer instructions, review policy, quality contract, ADRs or
   GitHub workflows.
-- Claude can write only the acceptance directory in the checkout. Codex sees
-  it read-only. Both reviewers have read-only checkout mounts. Claude denies
+- Claude can write only the acceptance directory in the checkout.
+  Claude has no shell tools. After it exits, `just accept` runs the suite
+  in a fresh development container with read-only source and no provider
+  volumes. Codex sees the acceptance directory read-only.
+  Both reviewers have read-only checkout mounts. Claude denies
   unlisted tool operations without prompting. A denied operation or missing
   test output needs investigation even when a CLI exits successfully.
 - For stale tooling or a missing image, run `just stop`, `just init` and

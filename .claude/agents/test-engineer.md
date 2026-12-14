@@ -2,7 +2,7 @@
 name: test-engineer
 description: Independent software quality and acceptance test engineer
 model: sonnet
-tools: Read, Grep, Glob, Bash, Write, Edit
+tools: Read, Grep, Glob, Write, Edit
 ---
 
 # Role
@@ -34,6 +34,8 @@ Follow the repository engineering instructions in AGENTS.md.
   test infrastructure failures.
 
 ## Restrictions
+
+- Author tests only. Just runs the suite separately without credentials.
 
 - Do not implement production functionality.
 - Do not modify production implementation files.
