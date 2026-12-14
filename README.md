@@ -35,6 +35,10 @@ just auth-status
 just review-usage
 ```
 
+On Linux only the CodeRabbit login container uses host networking so the
+browser can reach its localhost callback. It mounts only the existing
+CodeRabbit volume. Review containers keep their normal Compose network.
+
 External Docker volumes `agentic-codex`, `agentic-claude` and
 `agentic-coderabbit` survive rebuilds and are shared across trusted clones
 on this Docker engine. Each role sees only its provider's state. The development
@@ -68,6 +72,8 @@ its major severity gate and included usage only. A missing review, quota
 error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
 Pass confirmed findings to `just implement '…'`, then verify and review again.
+With the CodeRabbit GitHub app installed, automatic review covers non-draft
+pull requests and subsequent pushes. The local CLI checks your checkout.
 Leave pushes and merges to the maintainer.
 The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by

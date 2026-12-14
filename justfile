@@ -45,7 +45,9 @@ login-claude:
     {{ run }} claude-test claude auth login
 
 login-coderabbit:
-    {{ run }} coderabbit coderabbit auth login
+    docker run --rm -it --init --network host --cap-drop ALL --security-opt no-new-privileges \
+        --mount type=volume,source=agentic-coderabbit,target=/home/developer/.coderabbit \
+        {{ project }}-dev:local coderabbit auth login --no-browser
 
 auth-status:
     #!/usr/bin/env bash
