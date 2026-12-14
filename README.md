@@ -82,26 +82,36 @@ just rabbit main
 `just accept` returns a nonzero status when the suite fails. Check the output
 to distinguish expected failures from authoring or infrastructure errors.
 Inspect untracked files too. Commit all intended changes before review.
-Use a local base ref such as `origin/main` if needed. Claude receives the
-tracked diff from the merge base and reads the checkout. CodeRabbit uses
+Fetch the intended base before implementation. Both local reviews resolve
+`main` or `origin/main` to a merge-base commit. Claude reads the tracked diff
+and checkout. CodeRabbit receives that commit ID and uses
 its major severity gate and included usage only. A missing review, quota
 error or incomplete result blocks completion. Follow the
 [quality gates](docs/quality-gates.md) for dispositions and remediation.
 Pass confirmed findings to `just implement '…'`, then verify and review again.
 With the CodeRabbit GitHub app installed, automatic review covers non-draft
 pull requests and subsequent pushes. The local CLI checks your checkout.
+Run the local reviews on the final revision before requesting a push.
+An incomplete local review must be reported and retried before delivery.
 Leave pushes and merges to the maintainer.
 The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
 `git commit -m 'revert: describe the change'` for reverts.
 
-If implementation stops or a guard fails, the host keeps the starting branch,
-HEAD and main revision in `.git/info/codex-baseline`. Wait for Codex to exit.
-Inspect that file, `git status`, the working diff and commits since the saved
-HEAD. Resolve any unintended changes, then run `just recover` and `just verify`.
-Recovery rechecks the original refs, commits and protected paths. It never
-resets files or branches. Until it succeeds the host blocks further runs,
-verification and reviews.
+Before upgrading, finish any interrupted run with the previous template.
+During implementation the host records the branch, starting commit, checkout
+and Git directory identities, both main refs and policy fingerprints outside
+the checkout. Use the same clone path, host account and `XDG_STATE_HOME` until
+recovery completes. Do not fetch or switch branches during a run.
+
+If a run stops, wait for Codex to exit. Inspect the file named by
+`just --evaluate CODEX_BASELINE` (under `~/.local/state` by default), then
+check `git status`, the diff and commits since the saved HEAD. Resolve any
+unexpected changes before running `just recover` and `just verify`. Recovery
+rechecks the original identities, refs and policies without resetting files
+or branches. If the Git directory was replaced, retain the original checkout
+for inspection and recover from a trusted clone. Do not delete the marker
+to make checks pass.
 
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
@@ -154,8 +164,8 @@ it exits. Changes outside the mounted workspace are ephemeral.
   GitHub workflows.
 - Claude can write only the acceptance directory in the checkout.
   Claude has no shell tools. After it exits, `just accept` runs the suite
-  in a fresh acceptance container with read-only source and no provider
-  volumes. Codex sees the acceptance directory read-only.
+  in a fresh acceptance container with read-only source, no provider
+  volumes and only loopback networking. Codex sees the acceptance directory read-only.
   Both reviewers have read-only checkout mounts. Claude denies
   unlisted tool operations without prompting. A denied operation or missing
   test output needs investigation even when a CLI exits successfully.
