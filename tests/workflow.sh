@@ -12,8 +12,10 @@ set -eu
 touch "$HOME/launched"
 case "$scenario" in
     unstaged) echo changed >> AGENTS.md ;;
-    adr) echo changed >> docs/adr/0001-local-development.md ;;
-    workflow) echo changed >> .github/workflows/verify.yml ;;
+    adr) echo changed >> docs/adr/0001-local-development.md; git add docs/adr ;;
+    workflow)
+        echo changed >> .github/workflows/verify.yml
+        git commit --quiet -am 'ci: simulate workflow edit' ;;
     success|interrupted)
         git commit --quiet --allow-empty -m 'test(workflow): simulate implementation'
         if [[ $scenario == interrupted ]]; then exit 42; fi ;;
@@ -30,17 +32,20 @@ reject() {
 
 export scenario
 for scenario in success unstaged adr workflow interrupted; do
-    git clone --quiet --no-local "$root" "$work/$scenario"
+    git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
-    git switch -qc test/workflow-fixture
+    cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
     git config user.name Test
     git config user.email test@example.invalid
     git config core.hooksPath .githooks
+    git add .
+    git commit --quiet -m 'test: prepare guard fixture'
     rm -f "$work/launched"
     if [[ $scenario == success ]]; then
         just implement fixture
     else
         reject implement fixture
+        test -s .git/info/codex-baseline
     fi
     test -f "$work/launched" || { cat "$work/log" >&2; exit 1; }
 done
@@ -49,6 +54,7 @@ done
 rm "$work/launched"
 reject implement fixture
 reject verify
+grep -q "just recover" "$work/log"
 reject review HEAD
 reject rabbit HEAD
 test ! -e "$work/launched"

@@ -50,6 +50,7 @@ services:
       - ../docs/adr:/workspace/docs/adr:ro
       - ../.github/workflows:/workspace/.github/workflows:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro
+      - ../tests/workflow.sh:/workspace/tests/workflow.sh:ro
       - codex-state:/home/developer/.codex
 
   acceptance:

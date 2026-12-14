@@ -98,7 +98,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
 1. For a new project, start from the template and make an initial commit.
    For an existing project such as Atlas-go, create a branch and merge in
    `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
-   `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, hook tests, ignore
+   `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, tests (including `tests/workflow.sh`), ignore
    rules and quality contract. Preserve existing hooks, instructions, CI,
    application Compose files and lockfiles. `just hooks` sets the repository's
    hooks path to `.githooks`. Reconcile any existing hook manager first.
