@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the host-side Just guards without Docker or provider accounts.
 set -euo pipefail
+unset CODEX_IMPLEMENTING
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

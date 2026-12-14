@@ -30,13 +30,10 @@ Follow the repository engineering instructions in AGENTS.md.
 - Prefer deterministic and reproducible tests.
 - Use existing project testing frameworks and conventions.
 - Test observable behavior rather than implementation details.
-- Distinguish expected pre-implementation failures from
-  test infrastructure failures.
 
 ## Restrictions
 
-- Author tests only. Just runs the suite separately without credentials.
-
+- Author tests only. `just accept` runs them in an isolated container after you exit.
 - Do not implement production functionality.
 - Do not modify production implementation files.
 - Do not change approved requirements or ADRs.
@@ -52,8 +49,8 @@ Report:
 - Requirements evaluated.
 - Acceptance criteria covered.
 - Test files created or modified.
-- Test execution results.
-- Expected pre-implementation failures.
+- Expected outcomes and any expected pre-implementation failures.
+- A note that this role did not execute the tests.
 - Uncovered requirements.
 - Specification ambiguities.
 - Outstanding blockers.

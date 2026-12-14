@@ -65,6 +65,8 @@ just review main
 just rabbit main
 ```
 
+`just accept` returns a nonzero status when the suite fails. Check the output
+to distinguish expected failures from authoring or infrastructure errors.
 Inspect untracked files too. Commit all intended changes before review.
 Use a local base ref such as `origin/main` if needed. Claude receives the
 tracked diff from the merge base and reads the checkout. CodeRabbit uses
@@ -99,7 +101,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
    For an existing project such as Atlas-go, create a branch and merge in
    `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.coderabbit.yaml`, `.githooks/`,
    `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, tests (including `tests/workflow.sh`), ignore
-   rules and quality contract. Preserve existing hooks, instructions, CI,
+   rules, `docs/adr/` and quality contract. Preserve existing hooks, instructions, CI,
    application Compose files and lockfiles. `just hooks` sets the repository's
    hooks path to `.githooks`. Reconcile any existing hook manager first.
 2. Pin application runtimes and package managers in `mise.toml`, for example
@@ -114,7 +116,7 @@ it exits. Changes outside the mounted workspace are ephemeral.
    instructions, and the test recipe together. Put language-specific checks
    in the [application recipes](docs/quality-gates.md). Include them in
    `just verify` and provision the same tools in CI. This template itself
-   checks formatting, hook syntax, JSON and Git hook behavior. `just build`
+   checks formatting, JSON, Git hooks and implementation recovery. `just build`
    validates Compose and builds the image. CI also smoke-tests the CLIs.
 4. Keep application services in the application's own Compose project.
    Start them from the host with its existing commands or `docker compose up -d`.

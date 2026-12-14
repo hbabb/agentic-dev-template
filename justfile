@@ -23,6 +23,7 @@ hooks:
     git config --local core.hooksPath .githooks
 
 validate:
+    test -d docs/adr && test -d .github/workflows && test -f tests/workflow.sh
     {{ compose }} --profile agents config --quiet
 
 build: validate
@@ -47,7 +48,7 @@ login-claude:
     {{ run }} claude-test claude auth login
 
 login-coderabbit:
-    docker run --rm -it --init --network host --cap-drop ALL --security-opt no-new-privileges \
+    docker run --rm -it --pull never --init --network host --cap-drop ALL --security-opt no-new-privileges \
         --mount type=volume,source=agentic-coderabbit,target=/home/developer/.coderabbit \
         {{ project }}-dev:local coderabbit auth login --no-browser
 
@@ -137,7 +138,11 @@ lint:
     bash -n .githooks/pre-commit
     bash -n .githooks/commit-msg
     bash -n .githooks/prepare-commit-msg
+    bash -n tests/workflow.sh
     jq -e . .devcontainer/devcontainer.json .claude/settings.json >/dev/null
+
+test:
+    bash tests/workflow.sh
 
 test-acceptance:
     test -f tests/acceptance/template.sh
@@ -147,4 +152,4 @@ test-acceptance:
 _verify-ready:
     @if [[ "${CODEX_IMPLEMENTING:-}" != 1 ]]; then just _ready; fi
 
-verify: _verify-ready format-check lint test-acceptance
+verify: _verify-ready format-check lint test-acceptance test

@@ -20,6 +20,5 @@ jobs:
         with:
           just-version: 1.59.0
       - run: just verify
-      - run: bash tests/workflow.sh
       - run: just build
       - run: just versions
