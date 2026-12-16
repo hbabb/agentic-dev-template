@@ -19,6 +19,7 @@ RUN apt-get update \
         jq \
         openssh-client \
         pkg-config \
+        python3 \
         ripgrep \
         unzip \
         xz-utils \

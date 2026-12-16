@@ -11,13 +11,22 @@
 
 ## Agent Responsibilities
 
-### Codex
+### Trusted host coordinator
 
-- Coordinate feature implementation.
+Translate each owner-authorized assignment into one [phase](docs/agent-development.md).
+Own Git synchronization, delegation, scope validation, signed replay, gates,
+remediation, publication and the merge journal. The assignment authorizes
+routine branch creation, signing, verification, push and PR creation.
+Stop at the PR. Only the owner merges, decides material architecture,
+authorizes destructive operations or approves production deployments.
+
+### Codex in Docker
+
+- Coordinate implementation within the approved file list.
 - Delegate independent tasks to specialized subagents.
 - Implement approved requirements.
 - Write implementation-specific unit tests.
-- Integrate and verify delegated changes.
+- Integrate delegated changes into the disposable task branch.
 - Investigate review findings and resolve confirmed blockers.
 
 ### Claude
@@ -158,8 +167,10 @@ Commit format:
 
 ### Permissions
 
-Agents may create local branches, worktrees, and commits
-within their assigned tasks.
+Implementation agents may create local branches, worktrees and unsigned
+commits inside their disposable clone. Only the host signs or publishes.
+Implementation agents must leave architecture, policy and independent tests
+to their designated workflows.
 
 Agents must not:
 
@@ -167,7 +178,7 @@ Agents must not:
 - Force-push branches.
 - Rewrite shared history.
 - Push without explicit authorization.
-- Merge without human approval.
+- Merge pull requests.
 
 ## Execution and Autonomy
 

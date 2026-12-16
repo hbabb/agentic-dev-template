@@ -9,8 +9,8 @@ Responsibilities:
 - Maintain developer documentation.
 - Document public interfaces.
 - Maintain operational procedures.
-- Update architecture documentation to reflect
-  approved decisions.
+- Propose documentation for the host to apply after verifying
+  the approved decisions.
 - Group documentation discrepancies by cause. Check all affected
   interfaces against the approved requirements and verified behavior.
 

@@ -8,7 +8,7 @@ the container when it exits. No agent daemon or Docker socket is needed.
 ## Install
 
 Use a trusted, standalone, non-sparse Git clone on Linux with Docker Engine and Compose v2
-or newer, Bash, Git, jq, Just 1.59.0 and the Dev Containers CLI. Configure a Git
+or newer, Python 3.10+, GitHub CLI, Bash, Git, jq, Just 1.59.0 and the Dev Containers CLI. Configure a Git
 author in the clone. If you already use mise and Socket Firewall, you can run
 `mise exec just@1.59.0 -- just init` or install the Dev Containers CLI with
 `sfw npm install --global @devcontainers/cli` in your managed Node environment.
@@ -65,39 +65,12 @@ Rebuilding and signing in again cannot repair existing file ownership.
 
 ## Daily workflow
 
-Run from the host. Start with a committed specification or an explicit task
-and acceptance criteria. Replace the example paths with your project's.
+Give the trusted host coordinator an assignment with scope, acceptance
+criteria and the preceding PR. It runs [`just phase`](docs/agent-development.md),
+reports the PR and waits for the owner to merge. Only the host signs and
+publishes. Keep signing and GitHub credentials out of provider containers.
 
-```sh
-git switch -c feat/export-report
-just accept 'Cover the export contract in docs/export.md, including empty input.'
-git diff
-git -c core.fsmonitor=false status --ignore-submodules=all --short
-# Inspect the new tests and confirm expected failures before committing them.
-git add tests/acceptance
-git commit -m 'test(export): cover the export contract'
-just implement 'Implement docs/export.md. Delegate independent work and run applicable unit tests.'
-just verify
-just review main
-just rabbit main
-```
-
-`just accept` returns a nonzero status when the suite fails. Check the output
-to distinguish expected failures from authoring or infrastructure errors.
-Run `just verify`, `just test` and `just test-acceptance` on the host after
-`just init`. All delegate test execution to the offline, read-only acceptance service.
-Inside Codex, run project unit checks only. The host runs final verification
-after Codex exits. Start acceptance authoring, implementation and review with
-a clean checkout. Commit or stash all tracked edits, including unstaged changes.
-Include untracked work with `git stash push -u` or move it outside the checkout.
-Ignored files in protected paths and Git index
-flags that hide changes (`assume-unchanged`, `skip-worktree`) block authoring,
-implementation and review. Inspect flagged files with `git ls-files -v` before clearing flags.
-Fetch the intended base before implementation. The review commands resolve
-`main` or `origin/main` to a merge-base commit. For other branches, record
-the full commit ID before implementation and pass that ID to the review recipes.
-They reject short hashes, other mutable refs, revision expressions
-and empty comparisons. Claude reads the committed diff and checkout.
+The phase runs both independent reviewers on the signed revision.
 CodeRabbit receives the commit ID and applies its major
 severity gate. Check `just review-usage` first. To prevent paid overages,
 set [review continuation](https://docs.coderabbit.ai/changelog) to Off or
@@ -111,9 +84,9 @@ The CodeRabbit GitHub app reviews non-draft PRs and subsequent pushes with
 the chill profile. Findings below major are advisory for automatic approval. The template disables automatic guideline
 discovery so a PR cannot add review policy through a new instruction file.
 The local CLI receives `AGENTS.md` and the quality contract explicitly.
-Run the local reviews on the final revision before requesting a push.
+The host runs both reviews before publication.
 An incomplete local review must be reported and retried before delivery.
-The maintainer must inspect the revision and authorize any push or merge.
+The owner reviews and merges each PR.
 Automated verdicts can be influenced by the content being reviewed.
 The hooks check branch names and commit subjects. Use conventional subjects
 for merge commits. Use `git revert --no-commit <ref>` followed by
@@ -129,76 +102,19 @@ changes to Greptile. It does not open a PR. The repository requests critical
 logic feedback and supplies the engineering standards as context. Neither
 `just init` nor verification requires Greptile or its credentials.
 
-### Recovery
+### Resuming a phase
 
-Before upgrading, finish any interrupted run with the previous template.
-Codex works in a temporary, independent clone of the committed task branch.
-It cannot see local edits, ignored files, stashes or other branches during
-implementation. Commit all intended work on that branch before Codex exits.
-Recovery fast-forwards the clean operator checkout without overwriting
-ignored files. It removes the temporary clone on success, including ignored
-build artifacts, private stashes, tags and other branches.
+The host coordinator reruns `just phase` without arguments. Its private
+journal tracks the current assignment, signed replay, verification and PR.
+The older individual role recipes and `just recover` remain for pre-upgrade
+runs and diagnostics. They do not authorize publication.
 
-The host saves the original identities, branch, commit, main refs, shallow
-boundaries and policy fingerprints outside the checkout. Keep the same host
-account, filesystem and `XDG_STATE_HOME`. Avoid concurrent edits, fetches or
-branch switches. Save the absolute marker path with
-`just --evaluate CODEX_BASELINE` before starting. A same-filesystem rename
-preserves it.
-
-If interrupted, wait for Codex to exit. Inspect the host-owned marker and
-pending work. Use only a trusted marker from this run. If the original
-checkout is suspect, set `marker` to the saved absolute path in a trusted
-replacement clone instead. Run this block together from the trusted root.
-Stop if any check fails. Never load the task's recipes, hooks or nested repos.
-
-```bash
-marker="${marker:-$(just --evaluate CODEX_BASELINE)}"
-(
-  set -eu
-  cat "$marker"
-  before="$(sed -n '2p' "$marker")"
-  store="$(sed -n '5p' "$marker")"
-  [[ "$store" =~ ^task\.[[:alnum:]]{8}$ ]]
-  task="$(dirname "$marker")/$store"
-  [[ -d "$task/.git" && ! -L "$task" && ! -L "$task/.git" ]]
-  just --justfile "$PWD/justfile" --working-directory "$task" _check-memory
-  git -C "$task" --no-pager --no-replace-objects log --oneline "$before..HEAD"
-  git -C "$task" --no-pager --no-replace-objects diff --no-ext-diff --no-textconv "$before" HEAD
-  git -C "$task" -c core.fsmonitor=false status --ignore-submodules=all --short
-)
-```
-
-Inspect unexpected changes and preserve unfinished work before continuing.
-Resolve pending edits in their respective checkouts. Run `just recover` in
-the original, then `just verify`. If a fetch moved a base, preserve its new tip
-on another branch before restoring the recorded ref with
-`git update-ref <full-ref> <saved-id> <current-id>`. Fetch again after recovery.
-
-#### If the original checkout or Git directory was replaced
-
-Keep the original checkout, marker and temporary clone until the transfer is
-verified. Never edit the marker or run commands from a suspect checkout.
-In a fresh trusted clone or verified backup containing the starting commit,
-check out the branch on line one of the marker at the commit on line two. Reproduce the recorded
-local and remote main refs (including absent refs) and shallow boundaries.
-Stop if you cannot establish that baseline.
-
-```bash
-# In the clean trusted clone, using the original absolute marker path
-before="$(sed -n '2p' "$marker")"
-just hooks build && just recover "$marker" && just verify &&
-  git log --oneline "$before..HEAD" &&
-  git diff --no-ext-diff --no-textconv "$before" HEAD
-```
-
-Both paths compare the saved base and policy snapshots, check the protected
-diff and each incoming commit message, and require fast-forward ancestry.
-Transfer leaves the original evidence intact. Compare the resulting tip and
-diff with the inspected task. After verification, use the trusted clone
-going forward and archive the original checkout with its entire state
-directory (marker and task clone). Never clear a marker to resume work
-in a checkout that failed identity checks.
+For an interrupted legacy run, use the original trusted checkout and
+template version. Inspect the marker printed by Just, the saved branch
+and base, and the task clone's changes. Preserve unfinished edits in
+both checkouts. Stop on any unexpected change to the base or policy.
+Run `just recover` from the trusted checkout, inspect the resulting
+commits and run `just verify` before upgrading.
 
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
@@ -215,7 +131,7 @@ inside ignored directories. Changes outside the mounted workspace are ephemeral.
 1. For a new project, start from the template and make an initial commit.
    For an existing project such as Atlas-go, create a branch and merge in
    `.gitattributes`, `.devcontainer/`, `.codex/`, `.claude/`, `.greptile/`, `.coderabbit.yaml`, `.githooks/`,
-   `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, tests (including `tests/workflow.sh`), ignore
+   `orchestration/`, `docs/agent-development.md`, `AGENTS.md`, `CLAUDE.md`, the Just recipes, workflow, tests (including `tests/workflow.sh`), ignore
    rules, `docs/adr/` and quality contract. Preserve existing hooks, instructions, CI,
    application Compose files and lockfiles. `just hooks` sets the repository's
    hooks path to `.githooks`. Reconcile any existing hook manager first.

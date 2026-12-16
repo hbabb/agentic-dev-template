@@ -18,6 +18,8 @@ Responsibilities:
 - Resolve confirmed implementation defects.
 
 Respect assigned file ownership.
+Leave architecture, policy and acceptance tests to their designated roles.
+Local task commits are unsigned. Never publish, sign or merge a PR.
 
 Do not modify independent acceptance tests.
 Do not introduce unapproved architectural changes.

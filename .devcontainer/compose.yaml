@@ -45,6 +45,7 @@ services:
       - ../.github:/workspace/.github:${CODEX_ACCESS:-ro}
       - ../tests:/workspace/tests:${CODEX_ACCESS:-ro}
       # Protect Git settings and commands the host runs after implementation.
+      - ../orchestration:/workspace/orchestration:ro
       - ../.githooks:/workspace/.githooks:ro
       - ../.gitattributes:/workspace/.gitattributes:ro
       - ../.devcontainer:/workspace/.devcontainer:ro
@@ -57,6 +58,7 @@ services:
       - ../CLAUDE.md:/workspace/CLAUDE.md:ro
       - ../.coderabbit.yaml:/workspace/.coderabbit.yaml:ro
       - ../docs/quality-gates.md:/workspace/docs/quality-gates.md:ro
+      - ../docs/agent-development.md:/workspace/docs/agent-development.md:ro
       - ../docs/adr:/workspace/docs/adr:ro
       - ../.github/workflows:/workspace/.github/workflows:ro
       - ../tests/acceptance:/workspace/tests/acceptance:ro

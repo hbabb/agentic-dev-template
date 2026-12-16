@@ -119,3 +119,20 @@ languages, application frameworks, or testing frameworks.
 
 Any non-applicable quality gate must be explicitly documented
 and approved by the maintainer.
+
+## Host phase publication
+
+The [host phase](agent-development.md) binds evidence to the signed head.
+Run the template checks offline, then require a final independent Claude
+approval and a fresh CodeRabbit major gate on the committed range. Check
+the [agent output contract](https://docs.coderabbit.ai/cli/agent-mode).
+Reject skipped, reused, missing, inconsistent or partial results. Require
+both available included reviews and inactive usage billing before launching
+CodeRabbit. Do not enable paid continuation. The pinned CLI runs a fresh
+review with `--gate major`. If interrupted before the publication checkpoint,
+repeat the gates and check the new result before publishing.
+
+The acceptance suite uses disposable SSH keys and a bare Git remote with
+controlled Docker and GitHub substitutes. These fixtures exercise recovery,
+signing, scope enforcement, verification, review, publication and merge
+gates. They cannot attest to the live providers or the actual Docker sandbox.
