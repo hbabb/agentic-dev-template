@@ -54,6 +54,9 @@ case "$*" in
         cat > "$XDG_STATE_HOME/diff"
         echo APPROVED
         exit 0 ;;
+    *"coderabbit usage --agent"*)
+        printf '{"includedReviews":{"state":"available","remaining":%s},"billingPeriod":{"usageBillingStatus":"%s"}}\n' "${remaining:-1}" "${billing:-inactive}"
+        exit 0 ;;
     *"coderabbit review "*)
         echo "$*" > "$XDG_STATE_HOME/rabbit"
         exit 0 ;;
@@ -371,6 +374,8 @@ just review main >/dev/null
 grep -q '^+implementation' "$work/diff"
 just greptile main
 grep -Fxq "review --agent -b $base" "$work/greptile-args"
+billing=active reject rabbit origin/main
+remaining=0 reject rabbit origin/main
 just rabbit origin/main
 grep -Fq -- "--base-commit=$base" "$work/rabbit"
 grep -Fq -- '--committed' "$work/rabbit"
