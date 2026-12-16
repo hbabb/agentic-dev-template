@@ -148,7 +148,10 @@ def run(*args, cwd=ROOT, stdin="", codes=(0,), env=None):
     if codes == (0,):
         return result.stdout
     output = result.stdout
-    if result.returncode and args[0] == "docker" and not output.strip() and result.stderr:
+    if (
+        result.returncode and args[0] == "docker" and "acceptance" in args
+        and not output.strip() and result.stderr
+    ):
         raise RuntimeError(f"Docker failed ({result.returncode}): {result.stderr}")
     if result.returncode and args[0] != "docker":
         output += result.stderr
@@ -232,6 +235,8 @@ def check_review(code, rabbit):
         "Incomplete CodeRabbit review",
     )
     final = events[-1]
+    findings = [e for e in events if e.get("type") == "finding"]
+    blocking = sum(e["severity"] in ("major", "critical") for e in findings)
     gate = final["gate"]
     passed = code == 0
     require(
@@ -241,6 +246,9 @@ def check_review(code, rabbit):
         in ("completed", "completed_with_warnings")
         and final.get("unreviewedFileCount", 0) == 0
         and final.get("unverifiedFindings", 0) == 0
+        and not any(e.get("type") == "unverified_finding" for e in events)
+        and final.get("findings", len(findings)) == len(findings)
+        and gate["blockingFindings"] == blocking
         and gate["threshold"] == "major"
         and gate["status"] == ("passed" if passed else "blocked")
         and type(gate["blockingFindings"]) is int
@@ -596,6 +604,7 @@ class Phase:
             "docs/quality-gates.md",
             ".githooks/pre-commit",
             ".githooks/commit-msg",
+            ".devcontainer/compose.yaml",
             codes=(0, 2),
         )
         self.record("rabbit", rabbit)
@@ -644,7 +653,9 @@ class Phase:
                     git(ROOT, "ls-remote", origin, "refs/heads/main").split()[0] == self.base,
                     "Main advanced",
                 )
-                git(self.repo, "push", origin, head + ":" + ref)
+                # An empty expected value permits creation only. Even a concurrent
+                # fast-forwardable branch must never be updated by this push.
+                git(self.repo, "push", "--force-with-lease=" + ref + ":", origin, head + ":" + ref)
             remote = git(ROOT, "ls-remote", origin, ref)
             require(remote and remote.split()[0] == head, "Remote branch mismatch")
             run(

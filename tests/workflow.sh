@@ -64,6 +64,10 @@ case "$*" in
             empty) ;;
             reused) echo '{"type":"complete","status":"review_completed","reused":true,"gate":{"threshold":"major","status":"passed","blockingFindings":0}}' ;;
             partial) echo '{"type":"start"}' ;;
+            major | critical | minor)
+                printf '{"type":"finding","severity":"%s"}\n' "$response"
+                echo '{"type":"complete","status":"review_completed","findings":1,"gate":{"threshold":"major","status":"passed","blockingFindings":0}}'
+                ;;
             passed) echo '{"type":"complete","status":"review_completed","gate":{"threshold":"major","status":"passed","blockingFindings":0}}' ;;
         esac
         exit 0 ;;
@@ -383,9 +387,10 @@ just greptile main
 grep -Fxq "review --agent -b $base" "$work/greptile-args"
 billing=active reject rabbit origin/main
 remaining=0 reject rabbit origin/main
-for invalid in skipped empty reused partial; do
+for invalid in skipped empty reused partial major critical; do
     response="$invalid" reject rabbit origin/main
 done
+response=minor just rabbit origin/main
 just rabbit origin/main
 grep -Fq -- "--base-commit=$base" "$work/rabbit"
 grep -Fq -- '--committed' "$work/rabbit"

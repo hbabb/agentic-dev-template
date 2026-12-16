@@ -281,7 +281,7 @@ rabbit base="main": _clean-checkout
     base="$(just _base "$1")"
     just review-usage >/dev/null
     status=0
-    output="$({{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md .githooks/pre-commit .githooks/commit-msg </dev/null)" || status=$?
+    output="$({{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md .githooks/pre-commit .githooks/commit-msg .devcontainer/compose.yaml </dev/null)" || status=$?
     printf '%s\n' "$output" | python3 -I -B orchestration/phase.py --check-review "$status"
 
 # Optional host CLI. Uses the same clean committed comparison as the other reviewers.

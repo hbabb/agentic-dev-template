@@ -29,6 +29,8 @@ elif "review" in args:
     if mode=="truncated": print('{"type":"start"}')
     else:
         blocked = mode=="rabbit-fix" and "fixed" not in Path("app").read_text()
+        if blocked:
+            print(json.dumps(dict(type="finding",severity="major",fileName="app",title="app lacks fix")))
         print(json.dumps(dict(type="complete",status="review_completed",reused=mode=="reused",
           unreviewedFileCount=int(mode=="missing"),gate=dict(threshold="major",
           status="blocked" if blocked else "passed",blockingFindings=int(blocked)))))

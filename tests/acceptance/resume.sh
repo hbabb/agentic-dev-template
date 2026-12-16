@@ -36,6 +36,13 @@ if "danger-full-access" in a and os.getenv("TRAILING") and once("ws"):
     subprocess.check_call(["git", "add", "app"])
     subprocess.check_call(["git", "commit", "--no-gpg-sign", "-qm", "feat: whitespace"])
     sys.exit(0)
+if "danger-full-access" in a and os.getenv("KILLED") and once("killed"):
+    record("author")
+    Path("app").write_text("work\n")
+    subprocess.check_call(["git", "add", "app"])
+    subprocess.check_call(["git", "commit", "--no-gpg-sign", "-qm", "feat: committed work"])
+    print("Killed", file=sys.stderr)  # stderr only: stdout stays empty
+    sys.exit(137)
 def nth(name):
     flag = Path(os.environ["LOG"] + "." + name)
     n = int(flag.read_text()) + 1 if flag.exists() else 1
@@ -95,6 +102,17 @@ class Resume(fixture.Phase):
         blob = self.raw_published("app")
         self.assertTrue(blob.endswith("\n"), repr(blob))
         self.assertNotRegex(blob, r"(?m)[ \t]+$")
+
+    def test_committed_implementation_then_stderr_only_137_resumes_without_reauthoring(self):
+        self.env["KILLED"] = "1"
+        self.phase("", False)
+        self.assertEqual(self.count("author"), 1)
+        self.assertFalse(self.call("git", "ls-remote", "origin", "refs/heads/feat/one"))
+        self.call("just", "phase")
+        self.assertEqual(self.count("author"), 1)
+        self.assertEqual(self.state()["stage"], "waiting")
+        self.assertEqual(self.published("app"), "work")
+        self.assert_all_verified()
 
     def test_untrusted_signing_key_corrected_then_resume(self):
         home = self.repo.parent
