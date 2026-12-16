@@ -39,21 +39,28 @@ gates into the isolated verification step before enabling publication.
 
 ## Evidence and interruption
 
-The host reruns `just phase` to resume. A per-origin lock serializes work
+The host reruns `just phase` to resume. A per-repository lock serializes work
 under `$XDG_STATE_HOME/agentic-dev/phases` (default `~/.local/state` for
 XDG state). The recipe reports the directory. It contains the assignment,
 private clones, atomic state snapshots and review and gate evidence keyed
-by commit. Restrict access as for source code. The signer is never mounted.
+by commit. SSH and HTTPS GitHub URLs share the journal. Conflicting
+journals require owner intervention. Restrict access as for source code.
+The signer is never mounted. Correct signing settings in the trusted
+checkout before retrying a failed signature.
 
 The coordinator validates each parent, path, mode and commit message before
 replaying a series. It checks the tree and signature at every replay step.
 An interrupted role without a completed handoff runs again in a fresh clone.
-A recorded handoff resumes validation. A failed gate or incomplete review
+A recorded handoff resumes validation. Remove generated artifacts, including
+ignored files, before handoff. A rejected handoff is retained for diagnosis
+and the next run starts from the trusted tip. A failed gate or incomplete review
 leaves the revision unpublished for retry. The author gets actionable gate
 failures and review blockers for up to three rounds. For policy findings,
 the host resubmits the same assignment with corrected `contents` only.
 Each changed revision repeats gates
-and both independent reviews. Escalate scope conflicts and exhausted retries.
+and both independent reviews. After three failed rounds the journal stops
+further attempts, including reviews. Escalate to the owner with the saved
+evidence. Escalate scope conflicts immediately.
 
 Publication rechecks signatures and the remote base and head. A retry
 reconciles an existing matching branch and PR without force-pushing or

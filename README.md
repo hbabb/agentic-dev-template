@@ -109,6 +109,13 @@ journal tracks the current assignment, signed replay, verification and PR.
 The older individual role recipes and `just recover` remain for pre-upgrade
 runs and diagnostics. They do not authorize publication.
 
+For an interrupted legacy run, use the original trusted checkout and
+template version. Inspect the marker printed by Just, the saved branch
+and base, and the task clone's changes. Preserve unfinished edits in
+both checkouts. Stop on any unexpected change to the base or policy.
+Run `just recover` from the trusted checkout, inspect the resulting
+commits and run `just verify` before upgrading.
+
 Use `just` to list commands. `just shell` opens the optional persistent Dev
 Container. `just stop` removes that development environment. Run roles in
 sequence so they see a stable checkout. Codex may create isolated Git worktrees

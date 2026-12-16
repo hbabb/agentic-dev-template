@@ -101,7 +101,8 @@ def validate(plan):
             require(
                 (name.startswith("docs/") or name == "README.md")
                 and name.endswith((".md", ".dbml"))
-                and name not in POLICY,
+                and name not in POLICY
+                and not any(p.startswith("CLAUDE") and p.endswith(".md") for p in parts),
                 "Expected documentation",
             )
         elif plan["kind"] == "acceptance":
@@ -141,7 +142,7 @@ def run(*args, cwd=ROOT, stdin="", codes=(0,), env=None):
     if codes == (0,):
         return result.stdout
     output = result.stdout
-    if result.returncode and codes == (0, 1) and args[0] == "docker":
+    if result.returncode and args[0] != "docker":
         output += result.stderr
     return result.returncode, output
 
@@ -202,7 +203,10 @@ def check_chain(repo, start, end, files):
                 check_text(git(repo, "show", f"{commit}:{path}"))
         message = git(repo, "show", "-s", "--format=%B", commit)
         check_text(message)
-        run(ROOT / ".githooks/commit-msg", "/dev/stdin", stdin=message)
+        status, diagnostic = run(
+            ROOT / ".githooks/commit-msg", "/dev/stdin", stdin=message, codes=(0, 1)
+        )
+        require(status == 0, diagnostic or "Commit message rejected")
         parent = commit
     require(parent == end, "Invalid tip")
     return commits
@@ -279,7 +283,8 @@ class Phase:
                 "danger-full-access",
                 "exec",
                 "--",
-                prompt + "\nCommit all changes locally with Conventional Commits.",
+                prompt + "\nCommit all changes locally with Conventional Commits. "
+                "Remove your generated artifacts, including ignored files, before handoff.",
                 write=True,
                 codes=(0, 1, 130, 137, 143),
             )
@@ -353,7 +358,11 @@ class Phase:
             ref = "refs/heads/" + self.branch
             for name in ["HEAD", ref, "objects"]:
                 path = task / ".git" / name
-                require(path.resolve() == path, "Unsafe task metadata")
+                require(
+                    path.resolve() == path
+                    and (path.is_dir() if name == "objects" else path.is_file()),
+                    "Missing or unsafe task metadata",
+                )
             require(
                 (task / ".git/HEAD").read_text().strip() == "ref: " + ref,
                 "Agent changed branch",
@@ -372,7 +381,10 @@ class Phase:
                     dest.parent.mkdir(exist_ok=True)
                     if not dest.exists():
                         shutil.copyfile(file, dest)
-            git(clean, "fsck", "--strict", end)
+            status, diagnostic = run(
+                "git", "fsck", "--strict", end, cwd=clean, codes=range(125)
+            )
+            require(status == 0, diagnostic or "Invalid task objects")
             if end != start:
                 check_chain(clean, start, end, self.plan["files"])
             git(clean, "read-tree", end)
@@ -434,19 +446,25 @@ class Phase:
             self.checkpoint(head=head, replay=self.state["replay"][1:])
 
     def remediate(self, findings):
+        if self.state["round"] >= 3:
+            self.checkpoint(stage="exhausted", findings=findings)
+            raise ValueError("Remediation exhausted. Escalate to the owner.")
         if self.plan["kind"] == "policy":
             self.checkpoint(stage="revision", findings=findings)
             raise ValueError(
                 "Trusted coordinator must revise policy contents within the same assignment"
             )
-        require(self.state["round"] < 3, "Needs trusted remediation")
         self.checkpoint(
             stage="author", round=self.state["round"] + 1, findings=findings
         )
 
     def verify(self):
         repo = self.export()
-        git(repo, "diff", "--check", self.base, "HEAD")
+        command = ["git", "diff", "--check", self.base, "HEAD"]
+        code, output = run(*command, cwd=repo, codes=(0, 2))
+        self.record("verify", [command, code, output])
+        if code:
+            return self.remediate(output[-32000:])
         require(git(repo, "diff", "--name-only", self.base, "HEAD"), "Empty phase")
         for command in [
             ["just", "format-check", "lint"],
@@ -457,7 +475,11 @@ class Phase:
                 'test -f tests/acceptance/template.sh; for suite in tests/acceptance/*.sh; do bash "$suite"; done',
             ],
         ]:
-            code, output = self.role(repo, "acceptance", *command, codes=(0, 1))
+            # Keep Compose startup errors on stderr, separate from gate diagnostics.
+            code, output = self.role(
+                repo, "acceptance", "bash", "-c",
+                'echo "Running $1"; exec "$@" 2>&1', "gate", *command, codes=range(125)
+            )
             self.record("verify", [command, code, output])
             if code:
                 require(output.strip(), "Gate failed without diagnostic output")
@@ -547,6 +569,22 @@ class Phase:
         with (self.directory / "evidence.jsonl").open("a") as log:
             print(json.dumps([self.state.get("head"), label, output]), file=log)
 
+    def pull_requests(self):
+        return json.loads(
+            run(
+                "gh",
+                "pr",
+                "list",
+                "--head",
+                self.branch,
+                "--state",
+                "all",
+                "--json",
+                "number,url,state,headRefOid,baseRefName",
+                cwd=self.repo,
+            )
+        )
+
     def publish(self):
         head = self.state["head"]
         require(git(self.repo, "rev-parse", "HEAD") == head, "Reviewed head changed")
@@ -554,36 +592,20 @@ class Phase:
             git(self.repo, "verify-commit", commit)
         origin = self.state["origin"]
         ref = "refs/heads/" + self.branch
-        require(
-            git(ROOT, "ls-remote", origin, "refs/heads/main").split()[0] == self.base,
-            "Main advanced",
-        )
+
+        prs = self.pull_requests()
         remote = git(ROOT, "ls-remote", origin, ref)
-        if not remote:
-            git(self.repo, "push", origin, head + ":" + ref)
-        require(
-            git(ROOT, "ls-remote", origin, ref).split()[0] == head,
-            "Remote branch mismatch",
-        )
-
-        def lookup():
-            return json.loads(
-                run(
-                    "gh",
-                    "pr",
-                    "list",
-                    "--head",
-                    self.branch,
-                    "--state",
-                    "all",
-                    "--json",
-                    "number,url,state,headRefOid,baseRefName",
-                    cwd=self.repo,
-                )
-            )
-
-        prs = lookup()
+        if remote:
+            require(remote.split()[0] == head, "Remote branch mismatch")
         if not prs:
+            require(
+                git(ROOT, "ls-remote", origin, "refs/heads/main").split()[0] == self.base,
+                "Main advanced",
+            )
+            if not remote:
+                git(self.repo, "push", origin, head + ":" + ref)
+            remote = git(ROOT, "ls-remote", origin, ref)
+            require(remote and remote.split()[0] == head, "Remote branch mismatch")
             run(
                 "gh",
                 "pr",
@@ -598,15 +620,40 @@ class Phase:
                 self.plan["task"],
                 cwd=self.repo,
             )
-            prs = lookup()
+            prs = self.pull_requests()
         require(
             len(prs) == 1
             and prs[0]["headRefOid"] == head
             and prs[0]["baseRefName"] == "main"
-            and prs[0]["state"] in ("OPEN", "MERGED"),
+            and (prs[0]["state"] == "MERGED" or (remote and prs[0]["state"] == "OPEN")),
             "Unexpected PR",
         )
         self.checkpoint(stage="waiting", pr=prs[0]["number"], url=prs[0]["url"])
+
+    def refresh_signer(self):
+        # Copy only the effective host identity and signing options to the private signer.
+        for key in (
+            "user.name",
+            "user.email",
+            "user.signingkey",
+            "gpg.format",
+            "gpg.program",
+            "gpg.ssh.program",
+            "gpg.ssh.allowedSignersFile",
+            "gpg.ssh.revocationFile",
+            "gpg.ssh.defaultKeyCommand",
+            "gpg.minTrustLevel",
+        ):
+            if key.endswith(("allowedSignersFile", "revocationFile")):
+                _, value = run(
+                    "git", "config", "--path", "--get", key, codes=(0, 1)
+                )
+            else:
+                _, value = run("git", "config", "--get", key, codes=(0, 1))
+            if value:
+                git(self.repo, "config", key, value.rstrip("\n"))
+            else:
+                run("git", "config", "--local", "--unset-all", key, cwd=self.repo, codes=(0, 5))
 
     def execute(self):
         if not self.state.get("head"):
@@ -628,29 +675,9 @@ class Phase:
                 require(git(repo, "rev-parse", "HEAD") == self.base, "Main changed")
                 git(repo, "switch", "-c", self.branch)
                 git(repo, "config", "core.hooksPath", str(ROOT / ".githooks"))
-                # Copy only the effective host identity and signing options to the private signer.
-                for key in (
-                    "user.name",
-                    "user.email",
-                    "user.signingkey",
-                    "gpg.format",
-                    "gpg.program",
-                    "gpg.ssh.program",
-                    "gpg.ssh.allowedSignersFile",
-                    "gpg.ssh.revocationFile",
-                    "gpg.ssh.defaultKeyCommand",
-                    "gpg.minTrustLevel",
-                ):
-                    if key.endswith(("allowedSignersFile", "revocationFile")):
-                        _, value = run(
-                            "git", "config", "--path", "--get", key, codes=(0, 1)
-                        )
-                    else:
-                        _, value = run("git", "config", "--get", key, codes=(0, 1))
-                    if value:
-                        git(repo, "config", key, value.rstrip("\n"))
                 repo.rename(self.repo)
             self.checkpoint(head=self.base)
+        self.refresh_signer()
         if self.state["stage"] in ("author", "verify"):
             auth = self.export()
             for service, command in [
@@ -697,14 +724,23 @@ def main(project, assignment):
         match or Path(origin).is_absolute(),
         "Use a GitHub origin or an absolute local fixture path",
     )
+    identities = [origin]
     if match:
-        os.environ["GH_REPO"] = match.group(1).removesuffix(".git")
+        slug = match.group(1).removesuffix(".git")
+        os.environ["GH_REPO"] = slug
+        # Reuse a single pre-normalization journal, never combine conflicting histories.
+        identities = [
+            prefix + name + suffix
+            for name in dict.fromkeys((slug.lower(), slug))
+            for prefix in ("git@github.com:", "https://github.com/", "ssh://git@github.com/")
+            for suffix in (".git", "")
+        ]
     require(not re.search(r"https?://[^/]*@", origin), "Use a credential-free origin")
-    directory = (
-        Path(os.environ["AGENTIC_STATE_ROOT"])
-        / "phases"
-        / hashlib.sha256(origin.encode()).hexdigest()
-    ).resolve()
+    root = Path(os.environ["AGENTIC_STATE_ROOT"]) / "phases"
+    journals = [root / hashlib.sha256(key.encode()).hexdigest() for key in identities]
+    existing = [path for path in journals if path.exists()]
+    require(len(existing) <= 1, "Conflicting phase journals. Escalate to the owner.")
+    directory = (existing or journals)[0].resolve()
     require(not directory.is_relative_to(ROOT), "Keep state outside the checkout")
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     print("Phase evidence", directory)
@@ -732,6 +768,8 @@ def main(project, assignment):
     statefile = folder / "state.json"
     if statefile.exists():
         state = json.loads(statefile.read_text())
+        state["origin"] = origin
+        require(state["stage"] != "exhausted", "Remediation exhausted. Escalate to the owner.")
         if state["stage"] == "revision":
             require(
                 plan["kind"] == "policy"
@@ -756,10 +794,14 @@ def main(project, assignment):
     )
     base = git(ROOT, "rev-parse", "refs/remotes/origin/main")
     if statefile.exists() and state["base"] != base:
-        require(
-            not git(ROOT, "ls-remote", "origin", "refs/heads/" + plan["branch"]),
-            "Published branch requires reconciliation",
-        )
+        remote = git(ROOT, "ls-remote", "origin", "refs/heads/" + plan["branch"])
+        phase = Phase(project, folder, state)
+        if remote or (state["stage"] == "publish" and phase.pull_requests()):
+            require(state["stage"] == "publish", "Unexpected published branch")
+            phase.refresh_signer()
+            phase.publish()
+            print("Waiting for owner merge", phase.state["url"])
+            return
         # Preserve stale work as evidence. Re-author and re-review against the new base.
         archive = Path(tempfile.mkdtemp(prefix="superseded-", dir=directory))
         folder.rename(archive / "phase")
