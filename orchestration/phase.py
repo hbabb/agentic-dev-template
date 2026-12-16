@@ -148,6 +148,8 @@ def run(*args, cwd=ROOT, stdin="", codes=(0,), env=None):
     if codes == (0,):
         return result.stdout
     output = result.stdout
+    if result.returncode and args[0] == "docker" and not output.strip() and result.stderr:
+        raise RuntimeError(f"Docker failed ({result.returncode}): {result.stderr}")
     if result.returncode and args[0] != "docker":
         output += result.stderr
     return result.returncode, output
@@ -218,6 +220,37 @@ def check_chain(repo, start, end, files):
         parent = commit
     require(parent == end, "Invalid tip")
     return commits
+
+
+def check_review(code, rabbit):
+    require(code in (0, 2), "CodeRabbit execution failed")
+    events = [json.loads(line) for line in rabbit.splitlines()]
+    require(
+        events
+        and events[-1].get("type") == "complete"
+        and all(e.get("type") not in ("complete", "error") for e in events[:-1]),
+        "Incomplete CodeRabbit review",
+    )
+    final = events[-1]
+    gate = final["gate"]
+    passed = code == 0
+    require(
+        final["status"] == "review_completed"
+        and not final.get("reused")
+        and final.get("outcome", "completed")
+        in ("completed", "completed_with_warnings")
+        and final.get("unreviewedFileCount", 0) == 0
+        and final.get("unverifiedFindings", 0) == 0
+        and gate["threshold"] == "major"
+        and gate["status"] == ("passed" if passed else "blocked")
+        and type(gate["blockingFindings"]) is int
+        and (
+            gate["blockingFindings"] == 0
+            if passed
+            else gate["blockingFindings"] > 0
+        ),
+        "Incomplete or inconsistent CodeRabbit gate",
+    )
 
 
 class Phase:
@@ -458,7 +491,14 @@ class Phase:
                 and git(self.repo, "rev-parse", head + "^{tree}") == tree,
                 "Unexpected replay",
             )
-            git(self.repo, "verify-commit", head)
+            try:
+                git(self.repo, "verify-commit", head)
+            except RuntimeError:
+                # Keep the rejected object for diagnosis. Only rewind the private,
+                # uncheckpointed step whose parent and tree were checked above.
+                git(self.repo, "update-ref", "refs/rejected/" + head, head)
+                git(self.repo, "update-ref", "HEAD", self.state["head"], head)
+                raise
             self.checkpoint(head=head, replay=self.state["replay"][1:])
 
     def remediate(self, findings):
@@ -524,6 +564,11 @@ class Phase:
             verdict in (["APPROVED"], ["CHANGES_REQUIRED"]),
             "Incomplete or blocked Claude review",
         )
+        # Provide repository metadata to the reviewer only. No Git credentials
+        # or writable checkout are mounted in the review service.
+        git(repo, "remote", "add", "origin", self.state["origin"])
+        git(repo, "branch", "main", self.base)
+        git(repo, "update-ref", "refs/remotes/origin/main", self.base)
         usage = json.loads(
             self.role(repo, "coderabbit", "coderabbit", "usage", "--agent")
         )
@@ -554,33 +599,8 @@ class Phase:
             codes=(0, 2),
         )
         self.record("rabbit", rabbit)
-        events = [json.loads(line) for line in rabbit.splitlines()]
-        require(
-            events
-            and events[-1].get("type") == "complete"
-            and all(e.get("type") != "error" for e in events),
-            "Incomplete CodeRabbit review",
-        )
-        final = events[-1]
-        gate = final["gate"]
-        passed = code == 0
-        require(
-            final["status"] == "review_completed"
-            and not final.get("reused")
-            and final.get("outcome", "completed")
-            in ("completed", "completed_with_warnings")
-            and final.get("unreviewedFileCount", 0) == 0
-            and gate["threshold"] == "major"
-            and gate["status"] == ("passed" if passed else "blocked")
-            and type(gate["blockingFindings"]) is int
-            and (
-                gate["blockingFindings"] == 0
-                if passed
-                else gate["blockingFindings"] > 0
-            ),
-            "Incomplete or inconsistent CodeRabbit gate",
-        )
-        if not passed or verdict == ["CHANGES_REQUIRED"]:
+        check_review(code, rabbit)
+        if code or verdict == ["CHANGES_REQUIRED"]:
             return self.remediate((claude + rabbit)[-64000:])
         self.checkpoint(stage="publish")
 
@@ -589,7 +609,7 @@ class Phase:
             print(json.dumps([self.state.get("head"), label, output]), file=log)
 
     def pull_requests(self):
-        return json.loads(
+        prs = json.loads(
             run(
                 "gh",
                 "pr",
@@ -599,10 +619,12 @@ class Phase:
                 "--state",
                 "all",
                 "--json",
-                "number,url,state,headRefOid,baseRefName",
+                "number,url,state,headRefOid,baseRefName,isCrossRepository",
                 cwd=self.repo,
             )
         )
+
+        return [pr for pr in prs if not pr["isCrossRepository"]]
 
     def publish(self):
         head = self.state["head"]
@@ -651,6 +673,7 @@ class Phase:
 
     def refresh_signer(self):
         # Copy only the effective host identity and signing options to the private signer.
+        _, signing_format = run("git", "config", "--get", "gpg.format", codes=(0, 1))
         for key in (
             "user.name",
             "user.email",
@@ -671,6 +694,10 @@ class Phase:
                     value = str(ROOT / value.rstrip("\n"))
             else:
                 _, value = run("git", "config", "--get", key, codes=(0, 1))
+            if key == "user.signingkey" and signing_format.strip() == "ssh" and value:
+                # Inline SSH public keys and key:: literals belong to the agent.
+                if not value.startswith(("key::", "ssh-", "ecdsa-", "sk-")):
+                    value = str(ROOT / Path(value.rstrip("\n")).expanduser())
             if value:
                 git(self.repo, "config", key, value.rstrip("\n"))
             else:
@@ -870,4 +897,10 @@ def main(project, assignment):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check-review"]:
+        output = sys.stdin.read()
+        sys.stdout.write(output)
+        status = int(sys.argv[2])
+        check_review(status, output)
+        sys.exit(status)
     main(*sys.argv[1:])

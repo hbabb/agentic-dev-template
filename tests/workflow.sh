@@ -59,6 +59,13 @@ case "$*" in
         exit 0 ;;
     *"coderabbit review "*)
         echo "$*" > "$XDG_STATE_HOME/rabbit"
+        case ${response:-passed} in
+            skipped) echo '{"type":"complete","status":"review_skipped"}' ;;
+            empty) ;;
+            reused) echo '{"type":"complete","status":"review_completed","reused":true,"gate":{"threshold":"major","status":"passed","blockingFindings":0}}' ;;
+            partial) echo '{"type":"start"}' ;;
+            passed) echo '{"type":"complete","status":"review_completed","gate":{"threshold":"major","status":"passed","blockingFindings":0}}' ;;
+        esac
         exit 0 ;;
 esac
 # Mirror the implementation container's Git mount in this Docker stub.
@@ -162,7 +169,7 @@ for scenario in success unstaged assume-unchanged skip-worktree adr workflow hid
     redirected replaced concurrent collision unfinished interrupted; do
     git init --quiet --initial-branch=test/workflow-fixture "$work/$scenario"
     cd "$work/$scenario"
-    cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md} .
+    cp -R "$root"/{justfile,.githooks,.github,docs,AGENTS.md,orchestration} .
     git config user.name Test
     git config user.email test@example.invalid
     if [[ $scenario != folded ]]; then git config core.hooksPath .githooks; fi
@@ -376,6 +383,9 @@ just greptile main
 grep -Fxq "review --agent -b $base" "$work/greptile-args"
 billing=active reject rabbit origin/main
 remaining=0 reject rabbit origin/main
+for invalid in skipped empty reused partial; do
+    response="$invalid" reject rabbit origin/main
+done
 just rabbit origin/main
 grep -Fq -- "--base-commit=$base" "$work/rabbit"
 grep -Fq -- '--committed' "$work/rabbit"

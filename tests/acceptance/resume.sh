@@ -74,11 +74,46 @@ class Resume(fixture.Phase):
         self.call("git", "fetch", "origin")
         return self.call("git", "show", "origin/feat/one:" + path)
 
+    def raw_published(self, path):
+        self.call("git", "fetch", "origin")
+        return subprocess.run(
+            ["git", "show", "origin/feat/one:" + path],
+            cwd=self.repo, env=self.env, check=True, capture_output=True, text=True,
+        ).stdout
+
+    def assert_all_verified(self):
+        self.call("git", "fetch", "origin")
+        commits = self.call("git", "rev-list", "main..origin/feat/one").splitlines()
+        self.assertTrue(commits)
+        for commit in commits:
+            self.call("git", "verify-commit", commit)
+
     def test_whitespace_implementation(self):
         self.env["TRAILING"] = "1"
         self.phase("", True)
         self.assertEqual(self.count("author"), 2)
-        self.assertNotRegex(self.published("app"), r"(?m)[ \t]+$")
+        blob = self.raw_published("app")
+        self.assertTrue(blob.endswith("\n"), repr(blob))
+        self.assertNotRegex(blob, r"(?m)[ \t]+$")
+
+    def test_untrusted_signing_key_corrected_then_resume(self):
+        home = self.repo.parent
+        self.call("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(home / "untrusted"))
+        self.call("git", "config", "user.signingkey", str(home / "untrusted"))
+        self.phase("", False)
+        self.assertFalse(self.pushes.exists())
+        self.assertEqual(self.count("author"), 1)
+        self.call("git", "config", "user.signingkey", "../key")
+        self.call("just", "phase")
+        self.assertEqual(self.count("author"), 1)
+        self.assertEqual(self.state()["stage"], "waiting")
+        self.assert_all_verified()
+
+    def test_relative_signing_key_control(self):
+        self.call("git", "config", "user.signingkey", "../key")
+        self.phase()
+        self.assertEqual(self.count("author"), 1)
+        self.assert_all_verified()
 
     def test_whitespace_policy_revision(self):
         self.plan.update(

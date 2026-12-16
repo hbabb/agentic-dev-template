@@ -87,7 +87,7 @@ elif a[:2]==["pr","create"]:
     assert not p.exists() and a[a.index("--base")+1]=="main"
     import subprocess
     sha=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
-    p.write_text(json.dumps([dict(number=8,state="OPEN",headRefOid=sha,baseRefName="main",url="https://example.invalid/8")]))
+    p.write_text(json.dumps([dict(number=8,state="OPEN",isCrossRepository=False,headRefOid=sha,baseRefName="main",url="https://example.invalid/8")]))
     if os.getenv("MODE")=="interrupt": sys.exit(1)
 elif a[:2]!=["auth","status"]: sys.exit(1)
 """

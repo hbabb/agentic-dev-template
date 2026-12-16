@@ -276,7 +276,13 @@ review-usage: (check-volumes "coderabbit")
         then .[0] | {organization, includedReviews} else error("No confirmed free reviews. Never authorize credits.") end'
 
 rabbit base="main": _clean-checkout
-    @base="$(just _base "$1")" && just review-usage >/dev/null && {{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md .githooks/pre-commit .githooks/commit-msg </dev/null
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base="$(just _base "$1")"
+    just review-usage >/dev/null
+    status=0
+    output="$({{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md .githooks/pre-commit .githooks/commit-msg </dev/null)" || status=$?
+    printf '%s\n' "$output" | python3 -I -B orchestration/phase.py --check-review "$status"
 
 # Optional host CLI. Uses the same clean committed comparison as the other reviewers.
 greptile base="main": _clean-checkout

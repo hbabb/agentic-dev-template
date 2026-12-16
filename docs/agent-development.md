@@ -51,7 +51,10 @@ checkout before retrying a failed signature.
 
 The coordinator validates each parent, path, mode and commit message before
 replaying a series. It checks the tree and signature at every replay step.
-An interrupted role without a completed handoff runs again in a fresh clone.
+If implementation exits after committing, the host retains the candidate
+for validation on resume. Other interrupted roles without a recorded
+handoff start in a fresh clone. A signing attempt that fails verification
+is retained privately and the unverified step must be signed again.
 A recorded handoff resumes validation. Remove generated artifacts, including
 ignored files, before handoff. A rejected handoff is retained for diagnosis
 and the next run starts from the trusted tip. A failed gate or incomplete review
