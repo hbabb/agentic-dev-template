@@ -3,6 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python3 -I -B - "$here" <<'PY'
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -95,11 +96,16 @@ class Resume(fixture.Phase):
     def test_exhausted_rounds_never_repeat_reviews(self):
         self.phase("policy-fix", False)
         before = {k: self.count(k) for k in ("author", "claude", "rabbit", "verify")}
-        self.assertLessEqual(before["author"], 3)
+        self.assertEqual(before["author"], 3)
+        self.assertEqual(before["claude"], 3)
+        self.assertEqual(before["rabbit"], 3)
+        exhausted = self.state()
+        self.assertEqual((exhausted["stage"], exhausted["round"]), ("exhausted", 3))
         for _ in range(2):
             self.call("just", "phase", success=False)
         after = {k: self.count(k) for k in before}
         self.assertEqual(before, after)
+        self.assertEqual(self.state()["stage"], "exhausted")
 
     def test_rejected_message_then_reauthor(self):
         hook = self.repo / ".githooks/commit-msg"
@@ -141,16 +147,87 @@ class Resume(fixture.Phase):
         state = self.state()
         self.assertEqual((state["stage"], state["pr"]), ("waiting", 8))
 
-    def test_equivalent_origins_share_journal(self):
-        origin = str(self.repo.parent / "origin")
-        for url in ("git@github.com:acme/repo.git", "https://github.com/acme/repo"):
-            self.call("git", "config", "--global", "--add", f"url.{origin}.insteadOf", url)
-        self.call("git", "remote", "set-url", "origin", "git@github.com:acme/repo.git")
-        self.phase("fail", False)
-        self.call("git", "remote", "set-url", "origin", "https://github.com/acme/repo")
+    def test_interrupted_pr_absent_after_main_advances(self):
+        self.phase("interrupt", False)
+        head = self.call("git", "ls-remote", "origin", "refs/heads/feat/one")
+        pr = Path(str(self.log) + ".pr")
+        self.assertTrue(pr.exists())
+        pr.rename(pr.with_name("pr.aside"))
+        self.call("git", "commit", "--allow-empty", "-qm", "docs: advance main")
+        self.call("git", "push", "origin", "main")
+        pushes = self.pushes.read_text()
         self.call("just", "phase")
+        self.assertEqual(self.pushes.read_text(), pushes)
+        self.assertEqual(self.call("git", "ls-remote", "origin", "refs/heads/feat/one"), head)
+        self.assertTrue(pr.exists())
+        self.assertEqual(self.count("author"), 1)
+        state = self.state()
+        self.assertEqual((state["stage"], state["pr"]), ("waiting", 8))
+
+    def test_equivalent_origins_share_journal(self):
+        home = self.repo.parent
+        origin = str(home / "origin")
+        urls = ("git@github.com:acme/repo.git", "https://github.com/acme/repo")
+        for url in urls:
+            self.call("git", "config", "--global", "--add", f"url.{origin}.insteadOf", url)
+        real = shutil.which("git", path=self.env["PATH"])
+        (home / "git").write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = remote ] && [ "$2" = get-url ]; then exec "{real}" config --get remote.origin.url; fi\n'
+            f'exec "{real}" "$@"\n'
+        )
+        (home / "git").chmod(0o755)
+        self.call("git", "remote", "set-url", "origin", urls[0])
+        self.assertEqual(self.call("git", "remote", "get-url", "origin"), urls[0])
+        self.phase("fail", False)
+        self.assertEqual(self.state()["origin"], urls[0])
+        self.call("git", "remote", "set-url", "origin", urls[1])
+        self.call("just", "phase")
+        self.assertEqual(self.state()["origin"], urls[1])
         self.assertEqual(self.count("author"), 1)
         self.assertEqual(len(list((self.repo.parent / "state").rglob("state.json"))), 1)
+
+    def test_host_only_relative_allowed_signers_file(self):
+        # Documents behavior: a relative host-global path resolves from the host checkout.
+        self.call("git", "config", "--global", "gpg.ssh.allowedSignersFile", "../allowed")
+        self.assertEqual(self.call("git", "config", "--local", "--get-all", "gpg.ssh.allowedSignersFile", success=False), "")
+        self.phase()
+        self.call("git", "fetch", "origin")
+        commits = self.call("git", "rev-list", "main..origin/feat/one").splitlines()
+        self.assertTrue(commits)
+        for commit in commits:
+            self.call("git", "verify-commit", commit)
+
+    def test_local_only_identity_with_use_config_only(self):
+        for key in ("user.name", "user.email"):
+            value = self.call("git", "config", "--global", key)
+            self.call("git", "config", "--global", "--unset", key)
+            self.call("git", "config", "--local", key, value)
+        self.call("git", "config", "--global", "user.useConfigOnly", "true")
+        self.phase()
+        self.call("git", "fetch", "origin")
+        self.assertEqual(
+            self.call("git", "log", "-1", "--format=%an <%ae>", "origin/feat/one"),
+            "Test <test@example.org>",
+        )
+        for commit in self.call("git", "rev-list", "main..origin/feat/one").splitlines():
+            self.call("git", "verify-commit", commit)
+
+    def test_local_only_identity_with_use_config_only_documentation(self):
+        self.plan.update(kind="documentation", files=["docs/adr/new.md"])
+        for key in ("user.name", "user.email"):
+            value = self.call("git", "config", "--global", key)
+            self.call("git", "config", "--global", "--unset", key)
+            self.call("git", "config", "--local", key, value)
+        self.call("git", "config", "--global", "user.useConfigOnly", "true")
+        self.phase()
+        self.call("git", "fetch", "origin")
+        self.assertEqual(
+            self.call("git", "log", "-1", "--format=%an <%ae>", "origin/feat/one"),
+            "Test <test@example.org>",
+        )
+        for commit in self.call("git", "rev-list", "main..origin/feat/one").splitlines():
+            self.call("git", "verify-commit", commit)
 
     def test_docs_claude_rejected(self):
         for kind in ("documentation", "implementation"):

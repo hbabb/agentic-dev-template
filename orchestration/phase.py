@@ -46,6 +46,11 @@ def validate(plan):
         isinstance(files, list) and files and len(set(files)) == len(files),
         "Specify unique files",
     )
+    if plan["kind"] == "policy":
+        require(
+            isinstance(plan.get("contents"), dict) and set(plan["contents"]) == set(files),
+            "Supply exactly the authorized policy contents",
+        )
     for name in files:
         parts = name.split("/")
         require(
@@ -97,6 +102,7 @@ def validate(plan):
                 isinstance(plan["contents"][name], str),
                 "Expected host-authored policy text",
             )
+            check_text(plan["contents"][name])
         elif plan["kind"] == "documentation":
             require(
                 (name.startswith("docs/") or name == "README.md")
@@ -302,7 +308,7 @@ class Phase:
                 )
             self.record("implementation", report)
         elif kind == "acceptance":
-            self.role(
+            report = self.role(
                 repo,
                 "claude-test",
                 "claude",
@@ -318,6 +324,7 @@ class Phase:
                 "-p",
                 prompt,
             )
+            self.record("acceptance", report)
         else:
             contents = (
                 self.plan.get("contents")
@@ -408,6 +415,8 @@ class Phase:
             git(clean, *work, "add", "--", *set(changes))
             tree = git(clean, "write-tree")
             if tree != git(clean, "rev-parse", end + "^{tree}"):
+                for key in ("user.name", "user.email"):
+                    git(clean, "config", key, git(ROOT, "config", key))
                 end = git(
                     clean,
                     "commit-tree",
@@ -598,11 +607,11 @@ class Phase:
         if remote:
             require(remote.split()[0] == head, "Remote branch mismatch")
         if not prs:
-            require(
-                git(ROOT, "ls-remote", origin, "refs/heads/main").split()[0] == self.base,
-                "Main advanced",
-            )
             if not remote:
+                require(
+                    git(ROOT, "ls-remote", origin, "refs/heads/main").split()[0] == self.base,
+                    "Main advanced",
+                )
                 git(self.repo, "push", origin, head + ":" + ref)
             remote = git(ROOT, "ls-remote", origin, ref)
             require(remote and remote.split()[0] == head, "Remote branch mismatch")
@@ -648,6 +657,8 @@ class Phase:
                 _, value = run(
                     "git", "config", "--path", "--get", key, codes=(0, 1)
                 )
+                if value:
+                    value = str(ROOT / value.rstrip("\n"))
             else:
                 _, value = run("git", "config", "--get", key, codes=(0, 1))
             if value:
@@ -695,9 +706,11 @@ class Phase:
             if self.state.get("candidate"):
                 try:
                     self.recover()
-                except ValueError:
+                except ValueError as error:
                     # Preserve the rejected export for diagnosis. Retry from the trusted tip.
                     self.checkpoint(candidate=None)
+                    if self.plan["kind"] == "policy":
+                        self.remediate(str(error))
                     raise
             self.replay()
             self.state.pop("replay")

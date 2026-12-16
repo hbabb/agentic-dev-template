@@ -64,7 +64,9 @@ evidence. Escalate scope conflicts immediately.
 
 Publication rechecks signatures and the remote base and head. A retry
 reconciles an existing matching branch and PR without force-pushing or
-creating duplicates. If main advances before push, the next run archives
+creating duplicates. If main advances after a successful push, the host
+can still open the missing PR for the exact reviewed remote head without
+pushing again. If main advances before push, the next run archives
 the unpublished attempt and starts afresh from main. A divergent published
 branch blocks publication. The host stops at
 the PR and checks GitHub for a merge into main before starting the next
