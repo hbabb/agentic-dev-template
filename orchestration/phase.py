@@ -169,6 +169,8 @@ def clone(repo, target, branch):
         branch,
         str(repo),
         str(target),
+        # Recovery inspects loose refs without invoking Git in a task checkout.
+        env=dict(os.environ, GIT_DEFAULT_REF_FORMAT="files"),
     )
     git(target, "remote", "remove", "origin")
     git(target, "config", "core.hooksPath", ".githooks")
@@ -191,7 +193,7 @@ def check_chain(repo, start, end, files):
     parent = start
     for commit in commits:
         require(
-            git(repo, "show", "-s", "--format=%P", commit) == parent,
+            git(repo, "show", "--no-show-signature", "-s", "--format=%P", commit) == parent,
             "Expected linear unpublished history",
         )
         paths = git(
@@ -207,7 +209,7 @@ def check_chain(repo, start, end, files):
                 )
             if entry:
                 check_text(git(repo, "show", f"{commit}:{path}"))
-        message = git(repo, "show", "-s", "--format=%B", commit)
+        message = git(repo, "show", "--no-show-signature", "-s", "--format=%B", commit)
         check_text(message)
         status, diagnostic = run(
             ROOT / ".githooks/commit-msg", "/dev/stdin", stdin=message, codes=(0, 1)
@@ -354,6 +356,8 @@ class Phase:
                 require(target.resolve() == target, "Symlink in proposal path")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(body)
+                if kind == "policy" and target.parent == repo / ".githooks":
+                    target.chmod(0o755)
         self.checkpoint(candidate=repo.name)
 
     def recover(self):
@@ -412,7 +416,10 @@ class Phase:
                     path.resolve() == path and (not path.exists() or path.is_file()),
                     "Unsafe task output",
                 )
-            git(clean, *work, "add", "--", *set(changes))
+            status, diagnostic = run(
+                "git", *work, "add", "--", *sorted(set(changes)), cwd=clean, codes=(0, 1)
+            )
+            require(status == 0, diagnostic or "Task output could not be staged")
             tree = git(clean, "write-tree")
             if tree != git(clean, "rev-parse", end + "^{tree}"):
                 for key in ("user.name", "user.email"):
@@ -474,7 +481,8 @@ class Phase:
         self.record("verify", [command, code, output])
         if code:
             return self.remediate(output[-32000:])
-        require(git(repo, "diff", "--name-only", self.base, "HEAD"), "Empty phase")
+        if not git(repo, "diff", "--name-only", self.base, "HEAD"):
+            return self.remediate("No net changes from main. Complete the assignment.")
         for command in [
             ["just", "format-check", "lint"],
             ["bash", "tests/workflow.sh"],
@@ -541,6 +549,8 @@ class Phase:
             "justfile",
             "AGENTS.md",
             "docs/quality-gates.md",
+            ".githooks/pre-commit",
+            ".githooks/commit-msg",
             codes=(0, 2),
         )
         self.record("rabbit", rabbit)
@@ -720,9 +730,17 @@ class Phase:
         print("Waiting for owner merge", self.state["url"])
 
 
-def merged(number):
-    pr = json.loads(run("gh", "pr", "view", str(number), "--json", "state,baseRefName"))
-    return pr["state"] == "MERGED" and pr["baseRefName"] == "main"
+def merged(number, expected_head=None):
+    pr = json.loads(
+        run("gh", "pr", "view", str(number), "--json", "state,baseRefName,headRefOid")
+    )
+    if pr["state"] != "MERGED" or pr["baseRefName"] != "main":
+        return False
+    require(
+        expected_head is None or pr["headRefOid"] == expected_head,
+        "Merged PR differs from the reviewed head",
+    )
+    return True
 
 
 def main(project, assignment):
@@ -765,6 +783,7 @@ def main(project, assignment):
     run("gh", "auth", "status")
     git(ROOT, "var", "GIT_COMMITTER_IDENT")
     git(ROOT, "var", "GIT_AUTHOR_IDENT")
+    expected_head = None
     if active.exists():
         prior = json.loads(active.read_text())
         if plan["branch"] != prior["branch"]:
@@ -776,12 +795,18 @@ def main(project, assignment):
                 and plan["previous"] == previous["pr"],
                 "Finish preceding phase first",
             )
+            expected_head = previous["head"]
     folder = directory / plan["branch"]
     folder.mkdir(parents=True, exist_ok=True)
     statefile = folder / "state.json"
     if statefile.exists():
         state = json.loads(statefile.read_text())
         state["origin"] = origin
+        if not assignment:
+            # The per-phase snapshot may be newer than the active pointer.
+            plan = state["plan"]
+            validate(plan)
+            require(plan["branch"] == prior["branch"], "Inconsistent journal")
         require(state["stage"] != "exhausted", "Remediation exhausted. Escalate to the owner.")
         if state["stage"] == "revision":
             require(
@@ -794,13 +819,14 @@ def main(project, assignment):
             save(statefile, state)
         require(state["plan"] == plan, "Assignment changed")
         if state["stage"] in ("waiting", "merged"):
-            if merged(state["pr"]):
+            if merged(state["pr"], state["head"]):
                 state["stage"] = "merged"
                 save(statefile, state)
             print(state["stage"], state["url"])
             return
     require(
-        not plan["previous"] or merged(plan["previous"]), "Waiting for preceding merge"
+        not plan["previous"] or merged(plan["previous"], expected_head),
+        "Waiting for preceding merge",
     )
     git(
         ROOT, "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"

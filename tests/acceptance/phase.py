@@ -76,8 +76,12 @@ from pathlib import Path
 p=Path(os.environ["LOG"]+".pr")
 a=sys.argv[1:]
 assert os.environ.get("GH_REPO")!="wrong/target"
+if "--head" in a and a[a.index("--head") + 1] != "feat/one":
+    p = p.with_suffix("." + a[a.index("--head") + 1].replace("/", "-") + ".pr")
 if a[:2]==["pr","view"]:
-    print(json.dumps(dict(state="OPEN" if os.getenv("MODE")=="pending" else "MERGED",baseRefName="main")))
+    head = os.getenv("PR_HEAD") or (json.loads(p.read_text())[0]["headRefOid"] if p.exists() else "a" * 40)
+    state = "OPEN" if os.getenv("MODE") == "pending" else "MERGED"
+    print(json.dumps(dict(state=state, baseRefName="main", headRefOid=head)))
 elif a[:2]==["pr","list"]: print(p.read_text() if p.exists() else "[]")
 elif a[:2]==["pr","create"]:
     assert not p.exists() and a[a.index("--base")+1]=="main"
@@ -120,13 +124,16 @@ class Phase(unittest.TestCase):
             file = home / name
             file.write_text(data)
             file.chmod(0o755)
-        shutil.copytree(
-            ROOT,
-            self.repo,
-            ignore=shutil.ignore_patterns(
-                ".git", ".worktrees", "node_modules", ".venv"
-            ),
+        self.repo.mkdir()
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z"], cwd=ROOT, text=True
         )
+        for name in tracked.split("\0")[:-1]:
+            source = ROOT / name
+            if source.is_file() and not source.is_symlink():
+                target = self.repo / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
         self.call(
             "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(home / "key")
         )

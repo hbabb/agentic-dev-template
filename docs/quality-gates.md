@@ -128,7 +128,9 @@ approval and a fresh CodeRabbit major gate on the committed range. Check
 the [agent output contract](https://docs.coderabbit.ai/cli/agent-mode).
 Reject skipped, reused, missing, inconsistent or partial results. Require
 both available included reviews and inactive usage billing before launching
-CodeRabbit. Do not enable paid continuation.
+CodeRabbit. Do not enable paid continuation. The pinned CLI runs a fresh
+review with `--gate major`. If interrupted before the publication checkpoint,
+repeat the gates and check the new result before publishing.
 
 The acceptance suite uses disposable SSH keys and a bare Git remote with
 controlled Docker and GitHub substitutes. These fixtures exercise recovery,

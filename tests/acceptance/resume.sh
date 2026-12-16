@@ -4,6 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 python3 -I -B - "$here" <<'PY'
 import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -35,9 +36,18 @@ if "danger-full-access" in a and os.getenv("TRAILING") and once("ws"):
     subprocess.check_call(["git", "add", "app"])
     subprocess.check_call(["git", "commit", "--no-gpg-sign", "-qm", "feat: whitespace"])
     sys.exit(0)
+def nth(name):
+    flag = Path(os.environ["LOG"] + "." + name)
+    n = int(flag.read_text()) + 1 if flag.exists() else 1
+    flag.write_text(str(n))
+    return n
+if "danger-full-access" in a and os.getenv("REVERT") and nth("rev") == 2:
+    record("author")
+    subprocess.check_call(["git", "rm", "-q", "app"])
+    subprocess.check_call(["git", "commit", "--no-gpg-sign", "-qm", "revert: undo work"])
+    sys.exit(0)
 os.execv(os.environ["REAL_DOCKER"], ["docker"] + a)
 """
-
 
 class Resume(fixture.Phase):
     def setUp(self):
@@ -235,6 +245,79 @@ class Resume(fixture.Phase):
                 self.plan.update(kind=kind, files=[file])
                 self.phase("", False)
         self.assertFalse(self.log.exists())
+
+    def test_merged_head_gates_next_assignment(self):
+        self.phase()
+        head = self.call("git", "ls-remote", "origin", "refs/heads/feat/one").split()[0]
+        self.plan.update(branch="feat/two", previous=8)
+        self.env["PR_HEAD"] = "0" * 40  # merged PR carries a different head
+        self.phase("", False)
+        self.assertEqual(self.count("author"), 1)
+        self.assertFalse(self.call("git", "ls-remote", "origin", "refs/heads/feat/two"))
+        self.env["PR_HEAD"] = head  # matching merged head releases the gate
+        self.phase()
+        self.assertEqual(self.count("author"), 2)
+        self.assertTrue(self.call("git", "ls-remote", "origin", "refs/heads/feat/two"))
+
+    def test_repair_reverting_all_changes_then_remediation(self):
+        import json
+
+        self.env.update(GATE_EXIT="11", REVERT="1")
+        for attempt in range(3):  # approved recovery may take extra resumes, never a dead end
+            args = ["just", "phase"] + ([json.dumps(self.plan)] if attempt == 0 else [])
+            done = subprocess.run(
+                args, cwd=self.repo, env=dict(self.env, MODE=""), capture_output=True, text=True
+            )
+            if done.returncode == 0:
+                break
+            self.assertFalse(self.call("git", "ls-remote", "origin", "refs/heads/feat/one"))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.count("author"), 3)
+        self.assertEqual(self.state()["round"], 3)
+        self.call("git", "fetch", "origin")
+        self.assertEqual(self.call("git", "diff", "--name-only", "main", "origin/feat/one"), "app")
+
+    def test_new_policy_hook_is_executable(self):
+        hook = ".githooks/pre-push"
+        self.plan.update(
+            kind="policy",
+            files=[hook, "AGENTS.md"],
+            contents={hook: "#!/usr/bin/env bash\nexit 0\n", "AGENTS.md": "Policy\n"},
+        )
+        self.phase()
+        self.call("git", "fetch", "origin")
+        mode = lambda path: self.call("git", "ls-tree", "origin/feat/one", path).split()[0]
+        self.assertEqual(mode(hook), "100755")
+        self.assertEqual(mode("AGENTS.md"), "100644")
+        self.assertEqual(mode(".githooks/commit-msg"), "100755")
+
+    def test_show_signature_enabled(self):
+        self.call("git", "config", "--global", "log.showSignature", "true")
+        self.phase()
+        self.call("git", "fetch", "origin")
+        commits = self.call("git", "rev-list", "main..origin/feat/one").splitlines()
+        self.assertTrue(commits)
+        for commit in commits:
+            self.call("git", "verify-commit", commit)
+
+    def test_show_signature_enabled_on_resume(self):
+        self.phase("fail", False)
+        self.call("git", "config", "--global", "log.showSignature", "true")
+        self.call("just", "phase")
+        self.assertEqual(self.count("author"), 1)
+        self.call("git", "fetch", "origin")
+        for commit in self.call("git", "rev-list", "main..origin/feat/one").splitlines():
+            self.call("git", "verify-commit", commit)
+
+    def test_resume_from_newer_state_plan_after_interrupted_correction(self):
+        self.plan.update(kind="policy", files=["AGENTS.md"], contents={"AGENTS.md": "Draft\n"})
+        self.phase("policy-fix", False)
+        self.plan["contents"]["AGENTS.md"] = "Revised\n"
+        self.phase("pending", False)  # state is updated, then the run stops before active.json
+        self.assertEqual(self.state()["plan"]["contents"]["AGENTS.md"], "Revised\n")
+        self.call("just", "phase")  # no argument: resumes from the newer state plan
+        self.assertEqual(self.published("AGENTS.md"), "Revised")
+        self.assertEqual(self.state()["stage"], "waiting")
 
     def test_valid_documentation_control(self):
         self.plan.update(kind="documentation", files=["docs/adr/new.md"])

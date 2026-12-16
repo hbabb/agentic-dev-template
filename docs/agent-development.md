@@ -12,7 +12,8 @@ just phase '{"branch":"docs/retention","previous":42,"kind":"documentation","fil
 Use a unique conventional branch, the prior PR number, exact repository
 paths and acceptance criteria. Use zero only for the first assignment
 without a predecessor. The journal binds later assignments to the previous
-PR. A closed unmerged PR never releases the gate.
+PR. For journaled PRs, the merged head must match the signed, reviewed head.
+A closed unmerged PR never releases the gate.
 
 ## Trust and setup
 
@@ -28,7 +29,7 @@ the operator checkout. Template updates require rebuilding the image.
 | Kind | Author and boundary |
 | --- | --- |
 | documentation | A read-only Codex documentation session proposes full text for named Markdown or DBML files under docs, or README.md. The host writes the proposal. Include only previously approved decisions. |
-| policy | The trusted coordinator supplies a `contents` object mapping exact policy paths to host-authored text. Never take executable policy from an implementation agent. |
+| policy | The trusted coordinator supplies a `contents` object mapping exact policy paths to host-authored text. Files directly under .githooks are executable. Never take executable policy from an implementation agent. |
 | acceptance | Claude test-engineer writes named Bash suites directly under tests/acceptance. |
 | implementation | Codex integrates work in an isolated clone. Only approved application and unit-test paths may change. |
 

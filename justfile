@@ -276,7 +276,7 @@ review-usage: (check-volumes "coderabbit")
         then .[0] | {organization, includedReviews} else error("No confirmed free reviews. Never authorize credits.") end'
 
 rabbit base="main": _clean-checkout
-    @base="$(just _base "$1")" && just review-usage >/dev/null && {{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md </dev/null
+    @base="$(just _base "$1")" && just review-usage >/dev/null && {{ run }} -T coderabbit coderabbit review --agent --committed --gate major --base-commit="$base" --context justfile AGENTS.md docs/quality-gates.md .githooks/pre-commit .githooks/commit-msg </dev/null
 
 # Optional host CLI. Uses the same clean committed comparison as the other reviewers.
 greptile base="main": _clean-checkout
